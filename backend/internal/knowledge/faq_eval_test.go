@@ -139,3 +139,51 @@ func scoreFAQ(t *testing.T, blocks []Block) EvaluationReport {
 	report.MinScore = 0.2
 	return report
 }
+
+func TestQuestionTitleLabels(t *testing.T) {
+	for line, want := range map[string]bool{
+		"【Q2.3】物料隔离怎么处理": true,
+		"**【问】怎么报销？**":   true,
+		"问：怎么报销":         true,
+		"Q2.3 解除物料隔离":    true,
+		"Q3：季度目标是什么":     true,
+		"Q3 物料超期怎么解除？":   true,
+		"Q3 季度目标":        false,
+		"Q4 交付计划与里程碑":    false,
+		"QA 流程说明":        false,
+		"问题描述：":          false,
+		"一、WMS与SAP集成问题":  false,
+	} {
+		if _, got := questionTitle(line); got != want {
+			t.Errorf("questionTitle(%q) = %v, want %v", line, got, want)
+		}
+	}
+}
+
+func TestQuestionHeadingKeepsSection(t *testing.T) {
+	md := "## WMS与SAP集成\n\n【Q1.1】WMS收料提示没有发布标准成本\n\n联系成本会计发布标准成本。\n"
+	p := Parse(context.Background(), "faq.md", []byte(md))
+	docx := Parse(context.Background(), "faq.docx", docxFixture(t,
+		`<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>WMS与SAP集成</w:t></w:r></w:p>`+
+			`<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>【Q1.1】WMS收料提示没有发布标准成本</w:t></w:r></w:p>`+
+			`<w:p><w:r><w:t>联系成本会计发布标准成本。</w:t></w:r></w:p>`))
+	for name, parsed := range map[string]Preview{"md": p, "docx": docx} {
+		blocks, err := Split(parsed)
+		if err != nil || !parsed.Valid() {
+			t.Fatal(name, err, parsed.Diagnostics)
+		}
+		want := "WMS与SAP集成 / 【Q1.1】WMS收料提示没有发布标准成本"
+		found := false
+		for _, b := range blocks {
+			if strings.Contains(b.Content, "联系成本会计") {
+				found = true
+				if b.Locator.Heading != want || !strings.Contains(b.Content, "【Q1.1】") {
+					t.Fatalf("%s: heading=%q content=%q", name, b.Locator.Heading, b.Content)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("%s: answer chunk missing: %+v", name, blocks)
+		}
+	}
+}
