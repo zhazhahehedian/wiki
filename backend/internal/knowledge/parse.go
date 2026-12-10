@@ -37,8 +37,12 @@ var (
 	markdownHeading        = regexp.MustCompile(`^ {0,3}(#{1,6})[\t ]+(.+?)\s*#*\s*$`)
 	markdownTableSeparator = regexp.MustCompile(`^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$`)
 	markdownMedia          = regexp.MustCompile(`(?i)!\[|<(img|video|audio|iframe|object|svg|canvas)(\s|>)`)
-	questionLead           = regexp.MustCompile(`^(?:【\s*(?:Q|q|问)[^】]{0,40}】|(?:Q|q)\s*\d+(?:\.\d+)*|问\s*[:：])`)
-	errPartTooLarge        = errors.New("part too large")
+	// 【Q2.3】, 【问】, 问：, Q2.3 and Q3： always label a question. A bare
+	// "Q3 ..." only does when the line ends with a question mark, so lines such
+	// as "Q3 季度目标" stay ordinary text.
+	questionLead    = regexp.MustCompile(`^(?:【\s*(?:Q|q|问)[^】]{0,40}】|问\s*[:：]|[Qq]\s*\d+(?:\.\d+)+|[Qq]\s*\d+\s*[:：、])`)
+	questionNumber  = regexp.MustCompile(`^[Qq]\s*\d+\s`)
+	errPartTooLarge = errors.New("part too large")
 )
 
 // questionTitle reports a FAQ-style label at the start of a paragraph. Bold
@@ -49,13 +53,26 @@ func questionTitle(s string) (string, bool) {
 		line = strings.TrimSpace(line[:i])
 	}
 	line = strings.Trim(line, "* \t")
-	if line == "" || !questionLead.MatchString(line) {
+	asked := questionNumber.MatchString(line) && (strings.HasSuffix(line, "？") || strings.HasSuffix(line, "?"))
+	if line == "" || !(questionLead.MatchString(line) || asked) {
 		return "", false
 	}
 	if utf8.RuneCountInString(line) > 120 {
 		line = string([]rune(line)[:120])
 	}
 	return line, true
+}
+
+// questionHeading keeps the enclosing section in front of a question title, so
+// a chunk still matches queries about its section.
+func questionHeading(path []string, title string) string {
+	parts := []string{}
+	for _, s := range path {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(append(parts, title), " / ")
 }
 
 func imageChunk(b Block) bool {
@@ -150,7 +167,7 @@ func Parse(ctx context.Context, name string, data []byte) (p Preview) {
 				headingPath, heading = appendHeading(headingPath, len(h[1]), h[2])
 			} else if title, ok := questionTitle(trimmed); ok && p.Format != "txt" && fence == "" {
 				flush()
-				heading = title
+				heading = questionHeading(headingPath, title)
 			}
 			if len(paragraph) == 0 {
 				start = i + 1
@@ -691,7 +708,7 @@ func parseDOCX(ctx context.Context, data []byte, p *Preview) {
 				if isHeading {
 					headingPath, heading = appendHeading(headingPath, headingLevel, s)
 				} else if title, ok := questionTitle(s); ok && tableDepth == 0 {
-					heading = title
+					heading = questionHeading(headingPath, title)
 				}
 				if s != "" {
 					if tableDepth > 0 {
