@@ -1,6 +1,6 @@
 # 飞书部门与人员选择：权限与重新授权
 
-对应实现：[目录与发布 API 设计](superpowers/specs/2026-10-27-directory-and-publishing-api.md)。已完成模拟上游和隔离数据库验证；2026-10-27 经用户后续授权部署至正式站点，管理员新增权限已由用户确认发布，见[部署记录](verification/2026-10-27-directory-api-release/README.md)。每个旧授权账号仍需完成以下重新授权步骤。
+对应实现：[目录与发布 API 设计](superpowers/specs/2026-10-27-directory-and-publishing-api.md)。已完成模拟上游和隔离数据库验证；2026-10-27 经用户后续授权部署至正式站点，管理员新增权限已由用户确认发布，见部署记录。每个旧授权账号仍需完成以下重新授权步骤。
 
 ## 1. 新增用户身份权限
 

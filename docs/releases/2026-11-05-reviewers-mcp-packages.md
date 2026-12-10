@@ -13,8 +13,8 @@
 
 先读根目录 `AGENTS.md`、`CLAUDE.md` 和本文；按主题查看：
 
-- [审核资格设计](../superpowers/specs/2026-11-05-reviewer-authorization.md)及[审核员验证记录](../verification/2026-11-05-reviewer-authorization/README.md)。
-- [MCP 分发设计](../superpowers/specs/2026-11-05-mcp-package-distribution.md)、[上传下载验证及截图](../verification/2026-11-05-mcp-packages/README.md)、[发布 API](../publishing-api.md)。
+- [审核资格设计](../superpowers/specs/2026-11-05-reviewer-authorization.md)及审核员验证记录。
+- [MCP 分发设计](../superpowers/specs/2026-11-05-mcp-package-distribution.md)、上传下载验证及截图、[发布 API](../publishing-api.md)。
 
 在公司 checkout 检查本地改动后，用 `git pull --ff-only origin main` 获取代码；有本地改动或分叉时先保留、核对，不强制重置。不要把 Windows 的 node_modules 或构建产物带到 Linux；沿用公司现有 Docker/构建部署方式。不要直接套用历史部署记录推断当前服务器状态。
 
@@ -41,7 +41,7 @@
 
 按用户确认继续在公司电脑开发：上传/下载 3 分钟超时、并发上传上限、迁移 0022（`bundle_key` 更名、包 SHA-256/大小、上传疑似凭证扫描）、下载审计与校验头、MCP 包 README/文件预览、下载次数与下载记录、飞书消息通知（默认关闭，配置见 [飞书消息通知](../feishu-notifications.md)）、MinIO 孤儿包定期清理、Skill/MCP ZIP 规则合并；删除未接入的 K2 飞书文档加载与旧 source 领域代码（约 2000 行，需要时从 git 历史 `4ecaf52` 恢复）；前端 `shadcn` 移至 devDependencies。设计见 [MCP 分发补充](../superpowers/specs/2026-11-05-mcp-package-distribution.md)。
 
-- 0022 与全部注册/治理/MCP 包/通知集成已在公司电脑 Docker 一次性 PostgreSQL 18（pgvector 0.8.2）与本地 MinIO 上通过，见[隔离验证](../verification/2026-11-05-company-hardening/README.md)；业务库与公司 MinIO 仍未改动。
+- 0022 与全部注册/治理/MCP 包/通知集成已在公司电脑 Docker 一次性 PostgreSQL 18（pgvector 0.8.2）与本地 MinIO 上通过，见隔离验证；业务库与公司 MinIO 仍未改动。
 - 0022 down 只删除可推导的校验与扫描数据；之后 0021 的原有守卫照常生效。
 - 飞书通知只做过模拟上游单元测试；开启前需启用机器人能力与 `im:message:send_as_bot`，并用真实账号验收。
 - 公司反向代理需允许约 100 MiB 请求体与不少于 3 分钟的读写超时。
