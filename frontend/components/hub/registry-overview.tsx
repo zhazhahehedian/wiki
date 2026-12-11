@@ -40,66 +40,73 @@ export function RegistryOverview({ mine = false }: { mine?: boolean }) {
   }
   const items = query.data?.items ?? [];
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {mine ? "我的发布" : "能力市场"}
-          </h1>
-          <p className="mt-2 text-sm text-zinc-500">
-            {mine
-              ? "管理你的能力草稿与版本。"
-              : "发现团队已发布的 Skill 和 MCP，下载使用，或基于现成 Skill 创建自己的版本。"}
-          </p>
+    <div className="mx-auto max-w-6xl space-y-6">
+      <header className="hub-dot-surface rounded-2xl border border-slate-200/80 bg-white px-6 py-6 shadow-2xs">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+              {mine ? "我的发布" : "能力市场"}
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-500">
+              {mine
+                ? "维护你的能力草稿、提交审核与发布新版本；审核新版期间，已上线版本继续可用。"
+                : "发现团队已发布的 Skill 和 MCP，下载使用，或基于现成 Skill 创建自己的版本。"}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/hub/registry/create-skill" className={secondaryClass}>
+              对话创建 Skill
+            </Link>
+            <Link href="/hub/registry/new" className={primaryClass}>
+              <Plus className="size-4" />
+              发布能力
+            </Link>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/hub/registry/create-skill" className={secondaryClass}>
-            对话创建 Skill
-          </Link>
-          <Link href="/hub/registry/new" className={primaryClass}>
-            <Plus className="size-4" />
-            发布能力
-          </Link>
-        </div>
-      </div>
-      <p className="rounded-xl border border-zinc-100 bg-zinc-50/60 px-4 py-3 text-xs leading-6 text-zinc-700">
-        {mine
-          ? "维护草稿、提交审核与发布新版本；审核新版期间，已上线版本继续可用。"
-          : "这里展示已上线且你有权访问的能力。新建或待审内容请前往「我的发布」。"}
-      </p>
-      {!mine && (
-        <div
-          className="flex flex-wrap items-center gap-2"
-          role="group"
-          aria-label="场景快捷搜索"
-        >
-          <span className="mr-1 text-xs text-zinc-500">按场景找 Skill</span>
-          {["周报", "需求", "代码", "数据", "文档"].map((scene) => (
+        {!mine && (
+          <div
+            className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4"
+            role="group"
+            aria-label="场景快捷搜索"
+          >
+            <span className="mr-1 text-xs font-medium text-slate-500">
+              按场景找 Skill
+            </span>
+            {["周报", "需求", "代码", "数据", "文档"].map((scene) => {
+              const active = filter.q === scene && filter.type === "skill";
+              return (
+                <button
+                  key={scene}
+                  aria-pressed={active}
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition",
+                    active
+                      ? "border-[#486484] bg-[#486484] text-white"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50",
+                  )}
+                  onClick={() => {
+                    setSearch(scene);
+                    change({ type: "skill", q: scene });
+                  }}
+                >
+                  {scene}
+                </button>
+              );
+            })}
             <button
-              key={scene}
-              aria-pressed={filter.q === scene && filter.type === "skill"}
-              className={secondaryClass}
+              className="rounded-full px-2.5 py-1 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
               onClick={() => {
-                setSearch(scene);
-                change({ type: "skill", q: scene });
+                setSearch("");
+                setDepartment("");
+                setFilter({ offset: 0 });
               }}
             >
-              {scene}
+              清除筛选
             </button>
-          ))}
-          <button
-            className={secondaryClass}
-            onClick={() => {
-              setSearch("");
-              setDepartment("");
-              setFilter({ offset: 0 });
-            }}
-          >
-            清除筛选
-          </button>
-        </div>
-      )}
-      <section className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white shadow-sm">
+          </div>
+        )}
+      </header>
+      <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 px-5 py-4">
           <div
             role="group"
@@ -252,42 +259,49 @@ export function RegistryOverview({ mine = false }: { mine?: boolean }) {
               </div>
             )}
             {view === "grid" && items.length > 0 && (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4 p-5">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18.5rem),1fr))] gap-4 p-5">
                 {items.map((item) => (
                   <Link
                     key={item.id}
                     href={`/hub/registry/${encodeURIComponent(item.slug)}${mine ? "" : "/market"}`}
-                    className="group flex min-w-0 flex-col rounded-xl border border-zinc-200 p-5 transition hover:border-zinc-300 hover:shadow-md"
+                    className="group flex min-w-0 flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#486484]/45 hover:shadow-md"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="rounded-lg bg-zinc-50 px-2.5 py-1.5 text-xs font-semibold uppercase text-zinc-600">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          "rounded-lg px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ring-1",
+                          item.type === "mcp"
+                            ? "bg-[#486484]/10 text-[#2c435c] ring-[#486484]/20"
+                            : "bg-emerald-50 text-emerald-700 ring-emerald-200/80",
+                        )}
+                      >
                         {item.type}
                       </span>
                       {mine ? (
                         <StatusBadge status={item.status} />
                       ) : (
-                        <span className="text-xs text-zinc-500">
+                        <span className="tabular-nums rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
                           {item.published_version
                             ? `v${item.published_version}`
                             : "已上线"}
                         </span>
                       )}
                     </div>
-                    <h2 className="mt-4 break-words font-semibold">
+                    <h2 className="mt-4 break-words text-[15px] font-semibold text-slate-900 group-hover:text-[#2c435c]">
                       {item.name}
                     </h2>
-                    <p className="mt-2 line-clamp-3 min-h-16 text-sm leading-6 text-zinc-500">
+                    <p className="mt-2 line-clamp-3 min-h-16 text-xs leading-6 text-slate-500">
                       {item.description}
                     </p>
-                    <div className="mt-5 flex items-center justify-between border-t border-zinc-100 pt-4 text-xs text-zinc-400">
+                    <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs text-slate-400">
                       <span className="truncate">
                         {item.department || "未设置部门"} · {item.slug}
                       </span>
-                      <ArrowUpRight className="ml-2 size-4 shrink-0 group-hover:text-zinc-600" />
+                      <ArrowUpRight className="ml-2 size-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#486484]" />
                     </div>
                     {!mine && (
                       <p
-                        className="mt-3 truncate text-xs text-zinc-500"
+                        className="tabular-nums mt-2.5 truncate text-[11px] text-slate-500"
                         title={item.publisher_name || item.owner_open_id}
                       >
                         发布者 · {item.publisher_name || item.owner_open_id}
