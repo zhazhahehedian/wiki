@@ -103,16 +103,37 @@ func rewriteRejectReason(original, rewritten string) string {
 	}
 	return ""
 }
-func (s *Service) retrieve(ctx context.Context, p Principal, in SearchRequest) ([]Match, RetrievalInfo, error) {
+func (s *Service) retrieveWithTrace(ctx context.Context, p Principal, in SearchRequest, trace *RetrievalTrace) ([]Match, RetrievalInfo, error) {
 	info := RetrievalInfo{Strategy: "hybrid_rrf", Rewrite: "not_configured", Rerank: "local", Warnings: []string{}}
 	queries := []string{in.Query}
+	if trace != nil {
+		trace.RewriteRejectReason = "not_configured"
+	}
 	if s.Optimizer != nil {
 		c, cancel := context.WithTimeout(ctx, 3*time.Second)
 		q, err := s.Optimizer.Rewrite(c, in.Query)
 		cancel()
 		q = strings.TrimSpace(q)
 		withinBudget := s.embeddingInputLimit() <= 0 || len(q) <= s.embeddingInputLimit()
-		if err == nil && withinBudget && rewriteRejectReason(in.Query, q) == "" {
+		reason := ""
+		switch {
+		case err != nil:
+			reason = "upstream_error"
+		case !withinBudget:
+			reason = "over_budget"
+		default:
+			reason = rewriteRejectReason(in.Query, q)
+		}
+		if trace != nil {
+			trace.RewriteRejectReason = reason
+			if q != "" && len(q) <= 16000 {
+				trace.RewrittenQuery = q
+			}
+			if _, model := s.Optimizer.(*ModelOptimizer); model && q == in.Query && guardedQuery(q) {
+				trace.RewriteRejectReason = "negation_guard"
+			}
+		}
+		if reason == "" {
 			info.Rewrite = "applied"
 			if q != in.Query {
 				queries = append(queries, q)
@@ -159,16 +180,34 @@ func (s *Service) retrieve(ctx context.Context, p Principal, in SearchRequest) (
 		for _, m := range matches {
 			relevant[m.ChunkID] = true
 		}
+		if trace != nil {
+			candidates := trace.candidates(matches)
+			if i == 0 {
+				trace.originalVector = vectors[0]
+				trace.OriginalVectorCandidates = candidates
+			} else {
+				trace.rewrittenVector = vectors[0]
+				trace.RewrittenVectorCandidates = candidates
+			}
+		}
 		lists = append(lists, matches)
 	}
 	// Original-question lexical recall avoids speculative rewrite keywords
 	// opening a second low-confidence path for no-answer questions.
-	lexical, err := s.Repo.LexicalSearch(ctx, in.KBIDs, SearchTerms(in.Query), candidateK)
+	terms := SearchTerms(in.Query)
+	lexical, err := s.Repo.LexicalSearch(ctx, in.KBIDs, terms, candidateK)
 	if err != nil {
 		return unavailable()
 	}
 	lists = append(lists, lexical)
-	matches := fuse(in.Query, lists)
+	if trace != nil {
+		trace.SearchTerms = terms
+		trace.LexicalCandidates = trace.candidates(lexical)
+		for i, m := range lexical {
+			trace.LexicalCandidates[i].MatchedTerms, _ = MatchTerms(terms, m.Title+" "+m.Locator.Heading+" "+m.Content)
+		}
+	}
+	matches := fuseCandidates(terms, lists, trace)
 	judged := false // a model relevance score replaced the vector threshold
 	if s.Optimizer != nil && len(matches) > 0 {
 		if len(matches) > candidateK {
@@ -179,10 +218,16 @@ func (s *Service) retrieve(ctx context.Context, p Principal, in SearchRequest) (
 			return nil, info, err
 		}
 		if len(matches) > 0 {
+			if trace != nil {
+				trace.markSent(matches)
+			}
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
 			scores, e := s.Optimizer.Rerank(c, in.Query, matches)
 			cancel()
 			if e == nil && len(scores) == len(matches) {
+				if trace != nil {
+					trace.recordRerank(matches, scores)
+				}
 				judged = true
 				info.Rerank = "model"
 				out := []Match{}
@@ -209,6 +254,15 @@ func (s *Service) retrieve(ctx context.Context, p Principal, in SearchRequest) (
 	if ctx.Err() != nil {
 		return nil, info, ctx.Err()
 	}
+	if trace != nil {
+		for i, m := range matches {
+			if trace.target.target(m) {
+				trace.survivorRank = i + 1
+				trace.survivorID = m.ChunkID
+				break
+			}
+		}
+	}
 	if len(matches) > in.TopK {
 		matches = matches[:in.TopK]
 	}
@@ -232,6 +286,9 @@ func (s *Service) retrieve(ctx context.Context, p Principal, in SearchRequest) (
 	return matches, info, nil
 }
 func fuse(query string, lists [][]Match) []Match {
+	return fuseCandidates(SearchTerms(query), lists, nil)
+}
+func fuseCandidates(terms []string, lists [][]Match, trace *RetrievalTrace) []Match {
 	type entry struct {
 		match Match
 		rrf   float32
@@ -253,7 +310,6 @@ func fuse(query string, lists [][]Match) []Match {
 		}
 	}
 	out := []Match{}
-	terms := SearchTerms(query)
 	for _, e := range entries {
 		m := e.match
 		// Local feature reranking boosts literal constraints and section matches.
@@ -267,5 +323,14 @@ func fuse(query string, lists [][]Match) []Match {
 		}
 		return out[i].Score > out[j].Score
 	})
+	if trace != nil {
+		trace.FusedCandidates = trace.candidates(out)
+		for i, m := range out {
+			c := &trace.FusedCandidates[i]
+			c.RRFScore = &entries[m.ChunkID].rrf
+			content, heading := coverage(terms, m.Content), coverage(terms, m.Locator.Heading+" "+m.Title)
+			c.ContentCoverage, c.HeadingCoverage = &content, &heading
+		}
+	}
 	return out
 }

@@ -21,6 +21,7 @@ type EvaluationCase struct {
 	NoAnswer bool     `json:"no_answer"`
 }
 type EvaluationResult struct {
+	Summary  string   `json:"summary,omitempty"`
 	ID       string   `json:"id"`
 	Passed   bool     `json:"passed"`
 	Matches  int      `json:"matches"`
@@ -45,6 +46,15 @@ func Evaluate(ctx context.Context, search func(context.Context, string) ([]Match
 	return EvaluateSuite(ctx, search, "baseline")
 }
 func EvaluateSuite(ctx context.Context, search func(context.Context, string) ([]Match, error), suite string) (EvaluationReport, error) {
+	return evaluateSuite(ctx, search, suite, false)
+}
+
+// EvaluateSuiteWithDiagnostics adds only explanations supported by the public
+// search response. The application's Bearer token has no access to owner traces.
+func EvaluateSuiteWithDiagnostics(ctx context.Context, search func(context.Context, string) ([]Match, error), suite string) (EvaluationReport, error) {
+	return evaluateSuite(ctx, search, suite, true)
+}
+func evaluateSuite(ctx context.Context, search func(context.Context, string) ([]Match, error), suite string, diagnostics bool) (EvaluationReport, error) {
 	file := "testdata/evaluation.json"
 	switch suite {
 	case "baseline":
@@ -98,6 +108,18 @@ func EvaluateSuite(ctx context.Context, search func(context.Context, string) ([]
 					}
 					break
 				}
+			}
+		}
+		if diagnostics && !result.Passed {
+			switch cause := outcome(EvalCase{ExpectedTitle: c.Title, ExpectedEvidence: c.Evidence, ExpectedLine: int32(c.Line), RequireFirst: c.First, NoAnswer: c.NoAnswer}, matches); cause {
+			case "false_positive_vector_too_loose":
+				result.Summary = fmt.Sprintf("无答案题返回 %d 个片段。", len(matches))
+			case "not_ranked_first":
+				result.Summary = "证据已命中，首条为其他片段。"
+			case "citation_locator_mismatch":
+				result.Summary = "证据已命中，引用位置与预期不符。"
+			default:
+				result.Summary = "Top-5 未命中预期证据或引用，请在评测诊断台查看候选与目标块探针。"
 			}
 		}
 		out.Passed = out.Passed && result.Passed

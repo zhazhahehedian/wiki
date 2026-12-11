@@ -269,4 +269,11 @@ describe("knowledge pages", () => {
       await screen.findByRole("link", { name: "新窗口打开原图" }),
     ).toHaveAttribute("href", "/api/v1/knowledge/versions/v-1/images/img-1");
   });
+
+  it("shows the evaluation attribution link only for knowledge base managers", async () => {
+    vi.mocked(knowledge.documents).mockResolvedValue([]);
+    mount(<KnowledgeDocuments id="kb" />);
+    const link = await screen.findByRole("link", { name: "评测归因" });
+    expect(link).toHaveAttribute("href", "/hub/knowledge/kb/evaluations");
+  });
 });

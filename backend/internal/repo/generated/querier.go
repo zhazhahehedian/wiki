@@ -6,6 +6,7 @@ package generated
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,6 +33,24 @@ type Querier interface {
 	DeleteExpiredUserSessions(ctx context.Context, expiresAt time.Time) (int64, error)
 	DeleteModelConnection(ctx context.Context, userID uuid.UUID) error
 	DeleteUserSessionByTokenHash(ctx context.Context, tokenHash []byte) (int64, error)
+	EvalActiveJobs(ctx context.Context, arg EvalActiveJobsParams) ([]EvalActiveJobsRow, error)
+	EvalCases(ctx context.Context, suiteID uuid.UUID) ([]KnowledgeEvalCase, error)
+	EvalDeleteSuite(ctx context.Context, id uuid.UUID) error
+	EvalFailRun(ctx context.Context, arg EvalFailRunParams) error
+	EvalHistory(ctx context.Context, suiteID uuid.UUID) ([]json.RawMessage, error)
+	EvalInsertRun(ctx context.Context, arg EvalInsertRunParams) (uuid.UUID, error)
+	EvalInsertSuite(ctx context.Context, arg EvalInsertSuiteParams) (uuid.UUID, error)
+	EvalLinkJob(ctx context.Context, arg EvalLinkJobParams) error
+	EvalLockSuite(ctx context.Context, id uuid.UUID) (KnowledgeEvalSuite, error)
+	EvalRemoveCases(ctx context.Context, arg EvalRemoveCasesParams) error
+	EvalResults(ctx context.Context, runID uuid.UUID) ([]json.RawMessage, error)
+	EvalRun(ctx context.Context, id uuid.UUID) (json.RawMessage, error)
+	EvalSaveCase(ctx context.Context, arg EvalSaveCaseParams) (uuid.UUID, error)
+	EvalStartRun(ctx context.Context, id uuid.UUID) (EvalStartRunRow, error)
+	EvalStoreResult(ctx context.Context, arg EvalStoreResultParams) error
+	EvalSummaries(ctx context.Context, arg EvalSummariesParams) ([]EvalSummariesRow, error)
+	EvalUpdateProgress(ctx context.Context, arg EvalUpdateProgressParams) (int64, error)
+	EvalUpdateSuite(ctx context.Context, arg EvalUpdateSuiteParams) error
 	GetAuthUser(ctx context.Context, id uuid.UUID) (User, error)
 	GetCapability(ctx context.Context, slug string) (Capability, error)
 	GetFeishuMembership(ctx context.Context, accountID uuid.UUID) (FeishuMembership, error)

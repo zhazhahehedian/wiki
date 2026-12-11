@@ -183,6 +183,7 @@ type AuditEntry struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 type Repository interface {
+	EvalRepository
 	ListKB(context.Context, Principal) ([]KB, error)
 	SaveKB(context.Context, Principal, string, KB, string, int) (KB, error)
 	DeleteKB(context.Context, Principal, string) error

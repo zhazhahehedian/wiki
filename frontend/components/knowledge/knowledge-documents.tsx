@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  Activity,
   ChevronRight,
   Eye,
   FileClock,
@@ -126,63 +127,97 @@ export function KnowledgeDocuments({ id }: { id: string }) {
     if (base?.manage) void uploadFiles([...e.dataTransfer.files], null);
   }
 
+  const readyCount =
+    docs.data?.filter((d) => d.status === "ready").length ?? 0;
+  const failedCount =
+    docs.data?.filter((d) => d.status === "failed").length ?? 0;
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
+    <div className="mx-auto max-w-6xl space-y-6">
       <nav
         aria-label="面包屑"
-        className="flex items-center gap-1 text-sm text-zinc-500"
+        className="flex items-center gap-1 text-sm text-slate-500"
       >
         <Link
           href="/hub/knowledge"
-          className="rounded px-1 hover:bg-zinc-100 hover:text-zinc-900"
+          className="rounded px-1.5 py-0.5 hover:bg-slate-200/60 hover:text-slate-900"
         >
           知识库
         </Link>
         <ChevronRight className="size-3.5" />
-        <span className="truncate px-1 text-zinc-900">
+        <span className="truncate px-1 font-medium text-slate-900">
           {base?.name ?? "文档"}
         </span>
       </nav>
 
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold">
-            {base?.name ?? "知识库文档"}
-          </h1>
-          {base?.description && (
-            <p className="mt-1.5 text-sm text-zinc-500">{base.description}</p>
-          )}
-          {base && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              <VisibilityBadge
-                visibility={base.visibility}
-                department={base.department}
-              />
-              {docs.data && (
-                <Badge variant="muted">{docs.data.length} 个文档</Badge>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/hub/knowledge/search"
-            className={buttonVariants({ variant: "outline", size: "lg" })}
-          >
-            <Search />
-            检索测试
-          </Link>
-          {base?.manage && (
-            <Button
-              size="lg"
-              className="px-3.5"
-              disabled={!!uploading}
-              onClick={() => choose(null)}
+      <header className="rounded-2xl border border-slate-200/80 bg-white px-6 py-5 shadow-2xs">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+              {base?.name ?? "知识库文档"}
+            </h1>
+            {base?.description && (
+              <p className="mt-1.5 text-sm text-slate-500">{base.description}</p>
+            )}
+            {base && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <VisibilityBadge
+                  visibility={base.visibility}
+                  department={base.department}
+                />
+                {docs.data && (
+                  <Badge variant="muted" className="tabular-nums">
+                    {docs.data.length} 个文档
+                  </Badge>
+                )}
+                {readyCount > 0 && (
+                  <Badge
+                    variant="outline"
+                    className="tabular-nums border-emerald-200 bg-emerald-50 text-emerald-700"
+                  >
+                    已就绪 {readyCount}
+                  </Badge>
+                )}
+                {failedCount > 0 && (
+                  <Badge
+                    variant="outline"
+                    className="tabular-nums border-red-200 bg-red-50 text-red-700"
+                  >
+                    失败 {failedCount}
+                  </Badge>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/hub/knowledge/search"
+              className={buttonVariants({ variant: "outline", size: "lg" })}
             >
-              <Upload />
-              上传文档
-            </Button>
-          )}
+              <Search />
+              检索测试
+            </Link>
+            {base?.manage && (
+              <Link
+                href={`/hub/knowledge/${id}/evaluations`}
+                className={buttonVariants({ variant: "outline", size: "lg" })}
+              >
+                <Activity />
+                评测归因
+              </Link>
+            )}
+            {base?.manage && (
+              <Button
+                size="lg"
+                className="px-3.5"
+                disabled={!!uploading}
+                onClick={() => choose(null)}
+              >
+                <Upload />
+                上传文档
+              </Button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -238,9 +273,9 @@ export function KnowledgeDocuments({ id }: { id: string }) {
                 <span className="font-medium text-primary">点击选择文件</span>
                 ，或拖拽文件到这里
               </span>
-              <span className="max-w-xl text-xs text-zinc-500">
-                支持 TXT、Markdown、DOCX、文字型 PDF，单文件最大 20
-                MiB。DOCX 中的图片由视觉模型识别为文字，请在预览中核对；扫描件和缺少正文的文件会阻止发布；更新失败时旧版仍可检索。
+              <span className="max-w-2xl text-xs leading-5 text-slate-500">
+                支持 TXT、Markdown、DOCX、文字型 PDF（单文件最大 20
+                MiB）。DOCX 内嵌图片会安全保存并在命中对应小节时一并返回；扫描件与缺少正文的文件会阻止发布；更新失败时旧版仍可检索。
               </span>
             </>
           )}

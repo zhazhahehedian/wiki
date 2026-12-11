@@ -155,3 +155,55 @@ DOCX 正文中的图片（含表格单元格内图片、旧版 VML 图片和 OLE
 固定评测集见 `backend/internal/knowledge/testdata/`，覆盖材料、跨段要求、时限、表格单位、境内/境外适用性及两个无答案问题。通过标准：Recall@5 ≥ 0.9、命中引用位置正确率 100%、无答案误召回 0；境内/境外用例额外要求首条命中正确。8 例是开发基线，不代表所有业务语料质量。
 
 先在隔离评测库上传三个 fixture 文件并完成真实 embedding 索引，再在业务系统调用环境配置 `KNOWLEDGE_API_BASE`、`KNOWLEDGE_APPLICATION_TOKEN`、`KNOWLEDGE_EVAL_BASE_IDS`，执行 `go run ./cmd/evalknowledge`。命令只检索，不创建/修改资料，不打印 token。输出包括每题命中版本和指标；模型名通过 `EMBEDDING_MODEL` 记录。模拟词项模型报告不能替代这一步。
+
+## 站内评测与检索归因
+
+以下路径均以 `/api/v1/knowledge` 开头，使用登录 Session。写请求与单题追踪需要同源 Origin 和 CSRF 请求头。知识库 Owner 和平台 Admin 可访问，库的只读成员返回 403，仅携带外部应用 Bearer Token 返回 401。普通 `search` 与 `test-search` 沿用原响应和审计规则。单题追踪只返回给当前请求，显式发起的评测运行会保存问题、证据与候选片段。
+
+| 方法与相对路径 | 请求与结果 |
+|---|---|
+| GET `/bases/{id}/eval-suites` | 返回评测集摘要数组，含 `id, kb_id, name, description, case_count, updated_at`，已有运行时附 `latest_run` |
+| POST `/bases/{id}/eval-suites` | `{name, description?, cases?}`，返回摘要及 `cases` |
+| GET `/eval-suites/{suiteID}` | 返回摘要及按 `sort_order` 排序的用例 |
+| PUT `/eval-suites/{suiteID}` | `{name, description?, cases}`，事务内整组替换，返回详情。空数组可清空用例 |
+| DELETE `/eval-suites/{suiteID}` | 逻辑删除，返回 `{"deleted":true}`，对应历史停止对外展示 |
+| POST `/eval-suites/{suiteID}/runs` | 可传空 body、`{}` 或 `{"top_k":5}`。默认 5，范围 1–20。返回 202 和运行摘要，同集已有 pending/running 返回 409 |
+| GET `/eval-suites/{suiteID}/runs` | 返回最近 20 条运行摘要，按创建时间倒序 |
+| GET `/eval-runs/{runID}` | 返回 `{run, cases}`，明细按 `seq` 排序。可轮询到 completed 或 failed |
+| POST `/bases/{id}/eval-trace` | 接受 `query, top_k?, expected_title?, expected_evidence?, expected_line?, expected_heading?, require_first?, no_answer?`，返回本次诊断 |
+
+### 用例与指标
+
+评测集名称为 1–120 字符，最多 200 题，问题为 1–4000 字符。可先创建空集，发起运行时需要至少一道题。批量运行的正例若只填问题，则以召回至少一个带有效引用的片段为通过；填写预期标题、证据或定位可进一步限定答案。负例设 `no_answer: true`。证据为字符串数组，全部证据必须出现在同一片段正文中。标题、章节和非零的起始行号分别精确匹配。`require_first` 要求首条命中。批量导入支持仓库 fixture 的 `id/query/title/evidence/line/first/no_answer`，如 `id: "faq-materials"` 会保存为 `case_key`。更新时可传原用例 UUID，或用相同的 `case_key` 保持身份。运行发起后即冻结用例，即使随后清空评测集也可查回原始快照。
+
+运行摘要包含 `id, suite_id, kb_id, status, top_k, min_score, embed_model, optimizer_model, total_cases, passed_cases, recall_at_k, citation_accuracy, no_answer_fp_rate, cause_breakdown, error_code, created_at`。开始和结束后分别附 `started_at`、`finished_at`。Recall@K 为符合排名要求且命中标题和证据的正例数除以正例数。引用准确率为引用正确的命中数除以命中数。无答案误召回率为返回非空结果的负例数除以负例数。分母为零时指标为零。`cause_breakdown` 统计各主因（含 passed）的题数。运行中逐题原子更新明细与指标。
+
+逐题明细包含 `id, case_id?, seq, case_snapshot, passed, primary_cause, contributing_factors, summary, retrieval_info, stage_trace, matches, duration_ms`。单题追踪返回同一套诊断字段；成功追踪且未给期望时，`primary_cause` 为 `traced`，省略 `passed`。例如：
+
+```json
+{"query":"物料隔离怎么处理？","expected_title":"faq.md","expected_evidence":["先进先出","卡控"],"require_first":true}
+```
+
+### 如何读 stage_trace
+
+`original_query, rewritten_query, rewrite_status, rewrite_reject_reason, search_terms` 记录改写与分词。`original_vector_candidates` 和 `rewritten_vector_candidates` 的 score 是余弦分，`lexical_candidates` 的 score 是词项覆盖率。`fused_candidates` 的 score 是本地融合分，并列出 `rrf_score, content_coverage, heading_coverage`。启用模型时可通过 `sent_to_rerank` 检查截断，`rerank_candidates` 给出模型分和 `passed_threshold`。`final_matches` 使用原有 Match 结构。候选排名从 1 开始，各阶段最多展示 `max(20, 3 × top_k)` 个，正文摘录最多 300 字符。融合窗口之外的目标可占用最后一个展示位，保留其真实排名。
+
+正例失败时，`target_probe` 在该库活动版本中检查文档及证据块，返回 `document_found, chunk_found`。找到块时附版本、定位、摘录、可用的原问题与改写问题余弦分、词项覆盖率及命中/缺失词。探针复用本次检索向量。多个片段满足同一组证据时优先展示进入更后阶段的目标。
+
+| primary_cause | 读法 |
+|---|---|
+| passed / traced | 满足评测条件 / 单题仅追踪 |
+| target_document_missing / target_evidence_missing_in_chunks | 缺活动文档 / 同一块中缺完整证据 |
+| missed_vector_below_threshold / missed_vector_outside_topk | 目标余弦分低于阈值 / 达到阈值但未入候选池 |
+| dropped_by_rerank_cutoff | 融合后位于送重排窗口之外 |
+| filtered_by_model_rerank / filtered_by_no_vector_floor | 模型分低于 0.5 / 本地或降级排序过滤了仅词项命中的块 |
+| ranked_below_top_k / not_ranked_first | 最终排名越界 / 要求首条但排在其后 |
+| citation_locator_mismatch | 命中证据，但引用位置不符 |
+| false_positive_vector_too_loose / false_positive_rerank_overconfident | 无答案题被本地向量底线放行 / 被模型重排放行 |
+| execution_error | 检索或探针执行异常，可检查索引与模型服务后重新运行 |
+
+### 队列、迁移与 CLI
+
+迁移 0026 新增四张评测表、运行摘要视图和单活动运行约束。回退到 0025 会移除评测集与历史报告，保留知识文档、索引和图片表。发起运行与 River 入队共用一个事务。`knowledge_eval` 独立队列有 2 个 worker，单次运行上限 15 分钟。每个任务最多执行 1 次，避免在上游模型已计费后静默重跑。执行前及保存每题时检查管理权限。中途失败可查看已保存的逐题结果与 `error_code`，修复后显式发起新运行。
+
+原 CLI 命令、默认输出、指标和退出码沿用原约定。设置 `KNOWLEDGE_EVAL_DIAGNOSTICS=1` 可为失败题附加 `summary`，说明最终 Top-5 中可观察到的证据、排名或定位问题。需要查看目标块真实余弦分或模型重排原因时，请使用站内 Owner/Admin 诊断台。

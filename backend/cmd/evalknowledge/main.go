@@ -34,7 +34,11 @@ func run() error {
 	if suite == "" {
 		suite = "baseline"
 	}
-	report, e := k.EvaluateSuite(context.Background(), func(ctx context.Context, query string) ([]k.Match, error) {
+	evaluate := k.EvaluateSuite
+	if os.Getenv("KNOWLEDGE_EVAL_DIAGNOSTICS") == "1" {
+		evaluate = k.EvaluateSuiteWithDiagnostics
+	}
+	report, e := evaluate(context.Background(), func(ctx context.Context, query string) ([]k.Match, error) {
 		raw, _ := json.Marshal(k.SearchRequest{KBIDs: strings.Split(ids, ","), Query: query, TopK: 5})
 		req, e := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(base, "/")+"/api/v1/knowledge/search", bytes.NewReader(raw))
 		if e != nil {

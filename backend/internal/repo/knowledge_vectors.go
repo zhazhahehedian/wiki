@@ -186,3 +186,52 @@ func (r *KnowledgeRepository) LexicalSearch(ctx context.Context, ids []string, t
 	}
 	return out, rows.Err()
 }
+
+// ProbeTarget searches only active versions in the requested base. Compute the
+// two exact distances on the selected evidence chunk, independent of ANN limits.
+func (r *KnowledgeRepository) ProbeTarget(ctx context.Context, kb string, c k.EvalCase, terms []string, original, rewritten []float32, preferred string) (*k.EvalTargetProbe, error) {
+	vector := func(v []float32) any {
+		if len(v) == 0 {
+			return nil
+		}
+		return pgvector.NewVector(v).String()
+	}
+	var p k.EvalTargetProbe
+	var loc []byte
+	var content string
+	err := r.pool.QueryRow(ctx, `WITH docs AS MATERIALIZED (
+ SELECT d.id AS document_id,v.id,v.title FROM documents d
+ JOIN knowledge_bases b ON b.id=d.kb_id AND b.deleted_at IS NULL
+ JOIN knowledge_versions v ON v.id=d.active_version_id AND v.document_id=d.id AND v.status='ready'
+ WHERE d.kb_id=$1 AND d.deleted_at IS NULL AND ($2='' OR v.title=$2)
+ ), target AS MATERIALIZED (
+ SELECT d.document_id,d.id AS version_id,d.title,c.id,c.content,c.locator,c.embedding
+ FROM docs d JOIN knowledge_chunks c ON c.version_id=d.id
+ WHERE NOT EXISTS(SELECT 1 FROM unnest($3::text[]) term WHERE strpos(c.content,term)=0)
+ ORDER BY (c.id=$4::uuid) DESC,c.id LIMIT 1
+ )
+ SELECT EXISTS(SELECT 1 FROM docs),t.id IS NOT NULL,coalesce(t.id::text,''),coalesce(t.version_id::text,''),
+ coalesce(t.document_id::text,''),coalesce(t.title,''),coalesce(t.content,''),t.locator,
+ (1-(t.embedding <=> $5::vector))::real,(1-(t.embedding <=> $6::vector))::real
+ FROM (SELECT 1) seed LEFT JOIN target t ON true`, ku(kb), c.ExpectedTitle, c.ExpectedEvidence, kn(preferred), vector(original), vector(rewritten)).
+		Scan(&p.DocumentFound, &p.ChunkFound, &p.ChunkID, &p.VersionID, &p.DocumentID, &p.Title, &content, &loc, &p.OriginalVectorScore, &p.RewrittenVectorScore)
+	if err != nil {
+		return nil, err
+	}
+	if p.ChunkFound {
+		var l k.Locator
+		if err = decodeLocator(loc, &l); err != nil {
+			return nil, err
+		}
+		p.Locator = &l
+		p.MatchedTerms, p.MissingTerms = k.MatchTerms(terms, p.Title+" "+l.Heading+" "+content)
+		var coverage float32
+		if len(terms) > 0 {
+			coverage = float32(len(p.MatchedTerms)) / float32(len(terms))
+		}
+		p.LexicalCoverage = &coverage
+		excerpt := []rune(content)
+		p.ContentExcerpt = string(excerpt[:min(300, len(excerpt))])
+	}
+	return &p, nil
+}

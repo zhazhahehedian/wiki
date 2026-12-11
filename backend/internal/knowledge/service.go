@@ -25,7 +25,8 @@ type Service struct {
 	Directory interface {
 		ValidateSelection(context.Context, string, string, []string) (string, error)
 	}
-	Optimizer QueryOptimizer
+	Optimizer      QueryOptimizer
+	OptimizerModel string
 	// Vision optionally adds searchable transcriptions to DOCX images.
 	Vision   ImageDescriber
 	Repo     Repository
@@ -280,6 +281,10 @@ func (s *Service) acquire(p Principal) (func(), error) {
 // Search returns authorized matches and how they were retrieved. Nothing is
 // embedded or sent to a model before the principal is authorized for every base.
 func (s *Service) Search(ctx context.Context, p Principal, in SearchRequest) ([]Match, RetrievalInfo, error) {
+	return s.search(ctx, p, in, nil)
+}
+
+func (s *Service) search(ctx context.Context, p Principal, in SearchRequest, trace *RetrievalTrace) ([]Match, RetrievalInfo, error) {
 	info := RetrievalInfo{Strategy: "none", Rewrite: "skipped", Rerank: "skipped", Warnings: []string{}}
 	if e := ValidateSearch(&in); e != nil {
 		return nil, info, e
@@ -287,11 +292,13 @@ func (s *Service) Search(ctx context.Context, p Principal, in SearchRequest) ([]
 	if maxBytes := s.embeddingInputLimit(); maxBytes > 0 && len(in.Query) > maxBytes {
 		return nil, info, ErrInvalid
 	}
-	release, e := s.acquire(p)
-	if e != nil {
-		return nil, info, e
+	if trace == nil || !trace.background {
+		release, e := s.acquire(p)
+		if e != nil {
+			return nil, info, e
+		}
+		defer release()
 	}
-	defer release()
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	bases, e := s.Repo.Authorize(ctx, p, in.KBIDs)
@@ -310,7 +317,7 @@ func (s *Service) Search(ctx context.Context, p Principal, in SearchRequest) ([]
 			return nil, info, ErrNotReady
 		}
 	}
-	return s.retrieve(ctx, p, in)
+	return s.retrieveWithTrace(ctx, p, in, trace)
 }
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
 	if !strings.HasPrefix(token, "kh_") || len(token) != 46 {

@@ -81,6 +81,15 @@ func (o *ModelOptimizer) call(ctx context.Context, instruction string, input any
 	}
 	return nil
 }
+func guardedQuery(query string) bool {
+	for _, term := range []string{"不", "未", "无", "禁止", "仅"} {
+		if strings.Contains(query, term) {
+			return true
+		}
+	}
+	return false
+}
+
 func (o *ModelOptimizer) Rewrite(ctx context.Context, query string) (string, error) {
 	if ctx.Err() != nil {
 		return "", ErrUnavailable
@@ -88,10 +97,8 @@ func (o *ModelOptimizer) Rewrite(ctx context.Context, query string) (string, err
 	// Do not ask a model to paraphrase explicit exclusions or restrictive scope.
 	// Keeping the original is a deliberate preflight choice, not a hidden
 	// fallback after an invalid model response. Semantic reranking still runs.
-	for _, qualifier := range []string{"不", "未", "无", "禁止", "仅"} {
-		if strings.Contains(query, qualifier) {
-			return query, nil
-		}
+	if guardedQuery(query) {
+		return query, nil
 	}
 	var out struct {
 		Query string `json:"query"`

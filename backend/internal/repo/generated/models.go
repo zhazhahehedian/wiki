@@ -183,6 +183,94 @@ type KnowledgeCredential struct {
 	CreatedAt     time.Time          `json:"created_at"`
 }
 
+type KnowledgeEvalCase struct {
+	ID               uuid.UUID `json:"id"`
+	SuiteID          uuid.UUID `json:"suite_id"`
+	CaseKey          string    `json:"case_key"`
+	Query            string    `json:"query"`
+	ExpectedTitle    string    `json:"expected_title"`
+	ExpectedEvidence []string  `json:"expected_evidence"`
+	ExpectedLine     int32     `json:"expected_line"`
+	ExpectedHeading  string    `json:"expected_heading"`
+	RequireFirst     bool      `json:"require_first"`
+	NoAnswer         bool      `json:"no_answer"`
+	SortOrder        int32     `json:"sort_order"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+type KnowledgeEvalRun struct {
+	ID               uuid.UUID          `json:"id"`
+	SuiteID          uuid.UUID          `json:"suite_id"`
+	KbID             uuid.UUID          `json:"kb_id"`
+	TriggeredBy      uuid.UUID          `json:"triggered_by"`
+	Status           string             `json:"status"`
+	TopK             int32              `json:"top_k"`
+	MinScore         float32            `json:"min_score"`
+	EmbedModel       string             `json:"embed_model"`
+	OptimizerModel   string             `json:"optimizer_model"`
+	TotalCases       int32              `json:"total_cases"`
+	PassedCases      int32              `json:"passed_cases"`
+	RecallAtK        float64            `json:"recall_at_k"`
+	CitationAccuracy float64            `json:"citation_accuracy"`
+	NoAnswerFpRate   float64            `json:"no_answer_fp_rate"`
+	CauseBreakdown   json.RawMessage    `json:"cause_breakdown"`
+	ErrorCode        string             `json:"error_code"`
+	StartedAt        pgtype.Timestamptz `json:"started_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+	CreatedAt        time.Time          `json:"created_at"`
+	RiverJobID       *int64             `json:"river_job_id"`
+	Inputs           json.RawMessage    `json:"inputs"`
+}
+
+type KnowledgeEvalRunCase struct {
+	ID                  uuid.UUID       `json:"id"`
+	RunID               uuid.UUID       `json:"run_id"`
+	CaseID              pgtype.UUID     `json:"case_id"`
+	CaseSnapshot        json.RawMessage `json:"case_snapshot"`
+	Passed              bool            `json:"passed"`
+	PrimaryCause        string          `json:"primary_cause"`
+	ContributingFactors []string        `json:"contributing_factors"`
+	Summary             string          `json:"summary"`
+	RetrievalInfo       json.RawMessage `json:"retrieval_info"`
+	StageTrace          json.RawMessage `json:"stage_trace"`
+	Matches             json.RawMessage `json:"matches"`
+	DurationMs          int64           `json:"duration_ms"`
+	Seq                 int32           `json:"seq"`
+}
+
+type KnowledgeEvalRunSummary struct {
+	ID               uuid.UUID          `json:"id"`
+	SuiteID          uuid.UUID          `json:"suite_id"`
+	KbID             uuid.UUID          `json:"kb_id"`
+	Status           string             `json:"status"`
+	TopK             int32              `json:"top_k"`
+	MinScore         float32            `json:"min_score"`
+	EmbedModel       string             `json:"embed_model"`
+	OptimizerModel   string             `json:"optimizer_model"`
+	TotalCases       int32              `json:"total_cases"`
+	PassedCases      int32              `json:"passed_cases"`
+	RecallAtK        float64            `json:"recall_at_k"`
+	CitationAccuracy float64            `json:"citation_accuracy"`
+	NoAnswerFpRate   float64            `json:"no_answer_fp_rate"`
+	CauseBreakdown   json.RawMessage    `json:"cause_breakdown"`
+	ErrorCode        string             `json:"error_code"`
+	StartedAt        pgtype.Timestamptz `json:"started_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+	CreatedAt        time.Time          `json:"created_at"`
+}
+
+type KnowledgeEvalSuite struct {
+	ID          uuid.UUID          `json:"id"`
+	KbID        uuid.UUID          `json:"kb_id"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
+	CreatedAt   time.Time          `json:"created_at"`
+	UpdatedAt   time.Time          `json:"updated_at"`
+	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+}
+
 type KnowledgeGrant struct {
 	ApplicationID uuid.UUID `json:"application_id"`
 	KbID          uuid.UUID `json:"kb_id"`

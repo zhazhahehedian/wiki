@@ -96,12 +96,15 @@ func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage) (*httpx.Kno
 	})
 	s := knowledge.New(r, storage, embedding, min)
 	s.Optimizer = optimizer
+	s.OptimizerModel = optModel
 	s.Vision = vision
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &knowledge.Worker{Service: s})
-	rc, e := river.NewClient(riverpgxv5.New(pool), &river.Config{Workers: workers, Queues: map[string]river.QueueConfig{knowledge.Queue: {MaxWorkers: 4}}})
+	river.AddWorker(workers, &knowledge.EvalWorker{Service: s})
+	rc, e := river.NewClient(riverpgxv5.New(pool), &river.Config{Workers: workers, Queues: map[string]river.QueueConfig{knowledge.Queue: {MaxWorkers: 4}, knowledge.EvalQueue: {MaxWorkers: 2}}})
 	if e != nil {
 		return nil, nil, e
 	}
+	r.EvalQueue = rc
 	return httpx.NewKnowledgeHandler(s), rc, nil
 }
