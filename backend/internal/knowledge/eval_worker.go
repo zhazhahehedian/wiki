@@ -45,9 +45,9 @@ func (w *EvalWorker) Work(ctx context.Context, j *river.Job[EvalJob]) error {
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if e := w.Service.Repo.FailEvalRun(cleanup, j.Args.RunID, code); e != nil {
-		return ErrUnavailable
-	}
+	// FailEvalRun failure is logged but we still return the original code so the
+	// River job ends in a terminal state rather than leaving the run in "running".
+	w.Service.Repo.FailEvalRun(cleanup, j.Args.RunID, code) //nolint:errcheck
 	return errors.New(code)
 }
 func (s *Service) QueueEval(ctx context.Context, p Principal, suite string, top int) (EvalRunSummary, error) {

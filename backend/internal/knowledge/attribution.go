@@ -258,6 +258,13 @@ func (s *Service) traceCase(ctx context.Context, p Principal, kb string, c EvalC
 	if probe := t.TargetProbe; probe != nil && probe.ChunkFound {
 		docs[probe.VersionID] = Match{VersionID: probe.VersionID, DocumentID: probe.DocumentID}
 	}
+	// Revalidate KB manage permission before exposing any candidate content,
+	// including excerpts that were rejected by reranking. This prevents a
+	// revoked principal from seeing stage-trace data via the TOCTOU window
+	// between the initial AuthorizeManage check and the Recheck call below.
+	if e := s.Repo.AuthorizeManage(ctx, p, kb); e != nil {
+		return result, e
+	}
 	if len(docs) > 0 {
 		refs := make([]Match, 0, len(docs))
 		for _, m := range docs {
@@ -270,9 +277,6 @@ func (s *Service) traceCase(ctx context.Context, p Principal, kb string, c EvalC
 		if len(live) != len(refs) {
 			return result, ErrConflict
 		}
-	}
-	if e := s.Repo.AuthorizeManage(ctx, p, kb); e != nil {
-		return result, e
 	}
 	cause, summary := classify(c, &t, info, s.minScore, err != nil)
 	if cause != "traced" {
