@@ -1,8 +1,11 @@
 package http
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -22,6 +25,9 @@ type auditedSearchRepo struct {
 
 func (*auditedSearchRepo) Authenticate(context.Context, []byte) (k.Principal, error) {
 	return k.Principal{ApplicationID: "app", CredentialID: "credential"}, nil
+}
+func (*auditedSearchRepo) VersionImages(context.Context, k.Principal, []string) (map[string][]k.MatchImage, error) {
+	return nil, nil
 }
 func (*auditedSearchRepo) Authorize(context.Context, k.Principal, []string) ([]k.KB, error) {
 	return []k.KB{{HasActive: true, Model: "fixture", Dim: 2}}, nil
@@ -77,5 +83,59 @@ func TestKnowledgeSearchAuditMatchesResponse(t *testing.T) {
 	}
 	if rec = search(`{"knowledge_base_ids":["` + id + `"],"query":"q","top_k":99}`); rec.Code != 400 || repo.status != "invalid_request" || repo.count != 0 || len(repo.ids) != 0 {
 		t.Fatal("invalid search audit", rec.Code, repo.status, repo.ids)
+	}
+}
+
+type imageReadRepo struct {
+	auditedSearchRepo
+	img       k.StoredImage
+	checks    int
+	secondErr error
+}
+
+func (r *imageReadRepo) AuthorizedImage(_ context.Context, p k.Principal, versionID, id string) (k.StoredImage, error) {
+	r.checks++
+	if p.ApplicationID != "app" || p.UserID != "" || versionID != "" {
+		return k.StoredImage{}, k.ErrForbidden
+	}
+	if r.checks == 2 && r.secondErr != nil {
+		return k.StoredImage{}, r.secondErr
+	}
+	return r.img, nil
+}
+
+func TestImageHTTPValidatesMetadataAndRechecksBeforeWriting(t *testing.T) {
+	good := []byte("stored fixture")
+	for _, tc := range []struct {
+		name, mime string
+		data       []byte
+		secondErr  error
+		status     int
+		checks     int
+	}{
+		{"valid", "image/jpeg", good, nil, 200, 2},
+		{"illegal MIME", "text/html", good, nil, 503, 1},
+		{"changed digest", "image/jpeg", bytes.Repeat([]byte{'x'}, len(good)), nil, 503, 1},
+		{"oversize object", "image/jpeg", make([]byte, (10<<20)+2), nil, 503, 1},
+		{"revoked during storage read", "image/jpeg", good, k.ErrUnauthenticated, 401, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &imageReadRepo{img: k.StoredImage{MatchImage: k.MatchImage{MIMEType: tc.mime, Index: 7}, SizeBytes: int64(len(good)), ObjectKey: "key", SHA256: fmt.Sprintf("%x", sha256.Sum256(good))}, secondErr: tc.secondErr}
+			s := k.New(repo, &registryMemoryStorage{objects: map[string][]byte{"key": tc.data}}, nil, 0)
+			req := httptest.NewRequest("GET", "/api/v1/knowledge/images/test", nil)
+			req.Header.Set("Authorization", "Bearer kh_"+strings.Repeat("a", 43))
+			w := httptest.NewRecorder()
+			NewKnowledgeHandler(s).MachineImage(w, req)
+			if w.Code != tc.status || repo.checks != tc.checks {
+				t.Fatal(w.Code, repo.checks)
+			}
+			if tc.status == 200 {
+				if !bytes.Equal(w.Body.Bytes(), good) || w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Cache-Control") != "private, no-store" || w.Header().Get("Content-Disposition") != `inline; filename="image-7.jpg"` {
+					t.Fatal(w.Header())
+				}
+			} else if w.Header().Get("Content-Disposition") != "" || bytes.Contains(w.Body.Bytes(), good) {
+				t.Fatal("image exposed on error")
+			}
+		})
 	}
 }

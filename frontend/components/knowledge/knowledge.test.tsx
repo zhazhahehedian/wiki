@@ -219,4 +219,54 @@ describe("knowledge pages", () => {
       expect.any(AbortSignal),
     );
   });
+
+  it("renders matched document images and opens the lightbox preview", async () => {
+    vi.mocked(knowledge.search).mockResolvedValue({
+      request_id: "r-img",
+      matches: [
+        {
+          knowledge_base_id: "kb",
+          document_id: "doc-1",
+          document_version_id: "v-1",
+          chunk_id: "c-1",
+          title: "WMS-FAQ.docx",
+          content: "进入物料隔离界面点击解除隔离按钮。",
+          score: 0.91,
+          locator: { heading: "Q1.1 解除物料隔离", paragraph: 4 },
+          images: [
+            {
+              id: "img-1",
+              index: 1,
+              mime_type: "image/png",
+              width: 1280,
+              height: 720,
+              alt: "解除隔离按钮位置",
+              url: "/api/v1/knowledge/versions/v-1/images/img-1",
+            },
+          ],
+        },
+      ],
+      retrieval: {
+        strategy: "hybrid_rrf",
+        rewrite: "applied",
+        rerank: "model",
+        warnings: [],
+      },
+    });
+    mount(<KnowledgeSearch />);
+    fireEvent.click(await screen.findByLabelText("财务制度"));
+    fireEvent.change(screen.getByLabelText("业务问题"), {
+      target: { value: "怎么解除物料隔离" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "检索" }));
+
+    const thumb = await screen.findByRole("button", {
+      name: /查看大图：图片 1（解除隔离按钮位置）/,
+    });
+    expect(thumb).toBeInTheDocument();
+    fireEvent.click(thumb);
+    expect(
+      await screen.findByRole("link", { name: "新窗口打开原图" }),
+    ).toHaveAttribute("href", "/api/v1/knowledge/versions/v-1/images/img-1");
+  });
 });

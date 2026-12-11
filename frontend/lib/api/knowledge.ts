@@ -1,4 +1,5 @@
 import { apiFetch } from "./client";
+
 export interface KnowledgeBase {
   id: string;
   name: string;
@@ -28,6 +29,17 @@ export interface Locator {
   heading?: string;
   part?: number;
 }
+export interface MatchImage {
+  id: string;
+  index: number;
+  mime_type: string;
+  width: number;
+  height: number;
+  alt?: string;
+  heading?: string;
+  paragraph?: number;
+  url: string;
+}
 export interface Block {
   content: string;
   locator: Locator;
@@ -40,6 +52,7 @@ export interface Version {
   model: string;
   dim: number;
   checksum: string;
+  images?: MatchImage[];
   preview: {
     blocks: Block[];
     diagnostics: {
@@ -57,6 +70,7 @@ export interface Match extends Block {
   chunk_id: string;
   title: string;
   score: number;
+  images?: MatchImage[];
 }
 export interface RetrievalInfo {
   strategy: string;
@@ -74,6 +88,7 @@ export interface Application {
   expires_at?: string;
   last_used_at?: string;
 }
+
 const root = "/api/v1/knowledge";
 export const knowledge = {
   audit: (signal?: AbortSignal) =>
@@ -114,11 +129,14 @@ export const knowledge = {
   preview: (id: string, signal?: AbortSignal) =>
     apiFetch<Version>(`${root}/versions/${id}`, { signal }),
   search: (ids: string[], query: string, signal?: AbortSignal) =>
-    apiFetch<{ request_id: string; matches: Match[]; retrieval?: RetrievalInfo }>(`${root}/test-search`, {
-      method: "POST",
-      body: JSON.stringify({ knowledge_base_ids: ids, query, top_k: 5 }),
-      signal,
-    }),
+    apiFetch<{ request_id: string; matches: Match[]; retrieval?: RetrievalInfo }>(
+      `${root}/test-search`,
+      {
+        method: "POST",
+        body: JSON.stringify({ knowledge_base_ids: ids, query, top_k: 5 }),
+        signal,
+      },
+    ),
   applications: (signal?: AbortSignal) =>
     apiFetch<Application[]>(`${root}/applications`, { signal }),
   saveApplication: (
@@ -137,6 +155,7 @@ export const knowledge = {
   revoke: (id: string) =>
     apiFetch(`${root}/applications/${id}/credentials`, { method: "DELETE" }),
 };
+
 export function locationLabel(l: Locator) {
   return [
     l.heading,

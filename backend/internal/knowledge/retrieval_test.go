@@ -13,8 +13,17 @@ type hybridRepo struct {
 	Repository
 	deny, errorOnRecheck error
 	vector, lexical      []Match
+	imageQueries         [][]string
 }
 
+func (r *hybridRepo) VersionImages(_ context.Context, _ Principal, versions []string) (map[string][]MatchImage, error) {
+	r.imageQueries = append(r.imageQueries, versions)
+	images := map[string][]MatchImage{}
+	for _, id := range versions {
+		images[id] = []MatchImage{{ID: "image-" + id, Index: 1, Heading: "FAQ"}}
+	}
+	return images, nil
+}
 func (r *hybridRepo) Authorize(context.Context, Principal, []string) ([]KB, error) {
 	return []KB{{HasActive: true, Model: "test", Dim: 2}}, r.deny
 }
@@ -134,6 +143,30 @@ func TestOptimizationAuthorizationAndInFlightRevoke(t *testing.T) {
 		t.Fatal("in-flight revoke ignored", e)
 	}
 }
+func TestImageLookupBatchesOnlyFinalVersions(t *testing.T) {
+	r := &hybridRepo{}
+	for i, version := range []string{"v1", "v1", "v2", "excluded"} {
+		r.vector = append(r.vector, Match{ChunkID: string(rune('a' + i)), VersionID: version, Locator: Locator{Heading: "FAQ"}})
+	}
+	req := question()
+	req.TopK = 3
+	s := New(r, nil, &testEmbed{}, 0.5)
+	matches, _, err := s.Search(context.Background(), Principal{}, req)
+	if err != nil || len(matches) != 3 || !reflect.DeepEqual(r.imageQueries, [][]string{{"v1", "v2"}}) {
+		t.Fatal(len(matches), r.imageQueries, err)
+	}
+	for _, m := range matches {
+		if len(m.Images) != 1 || m.Images[0].ID != "image-"+m.VersionID {
+			t.Fatal(m.Images)
+		}
+	}
+	r.errorOnRecheck = ErrForbidden
+	_, _, err = s.Search(context.Background(), Principal{}, req)
+	if !errors.Is(err, ErrForbidden) || len(r.imageQueries) != 1 {
+		t.Fatal("image lookup after failed recheck")
+	}
+}
+
 func TestOptimizationFallbackAndNoAnswer(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

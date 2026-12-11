@@ -215,6 +215,22 @@ type KnowledgeVersion struct {
 	CreatedAt     time.Time       `json:"created_at"`
 }
 
+type KnowledgeVersionImage struct {
+	ID         uuid.UUID `json:"id"`
+	VersionID  uuid.UUID `json:"version_id"`
+	ImageIndex int32     `json:"image_index"`
+	ObjectKey  string    `json:"object_key"`
+	MimeType   string    `json:"mime_type"`
+	SizeBytes  int64     `json:"size_bytes"`
+	Width      int32     `json:"width"`
+	Height     int32     `json:"height"`
+	Sha256     string    `json:"sha256"`
+	AltText    string    `json:"alt_text"`
+	Heading    string    `json:"heading"`
+	Paragraph  int32     `json:"paragraph"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type Message struct {
 	ID             uuid.UUID       `json:"id"`
 	ConversationID uuid.UUID       `json:"conversation_id"`

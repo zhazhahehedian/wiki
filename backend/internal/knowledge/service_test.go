@@ -17,6 +17,9 @@ type searchRepo struct {
 	matches []Match
 }
 
+func (*searchRepo) VersionImages(context.Context, Principal, []string) (map[string][]MatchImage, error) {
+	return nil, nil
+}
 func (r *searchRepo) Authorize(context.Context, Principal, []string) ([]KB, error) {
 	r.calls++
 	return []KB{{Model: "test", Dim: 2, HasActive: true}}, r.deny

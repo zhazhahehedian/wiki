@@ -2,7 +2,7 @@ package http
 
 import (
 	"archive/zip"
-	"bufio"
+
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -70,23 +70,7 @@ func TestKnowledgeCloudIntegration(t *testing.T) {
 	}
 	rawDatabaseURL := os.Getenv("KNOWLEDGE_TEST_DATABASE_URL")
 	if rawDatabaseURL == "" {
-		f, e := os.Open("../../../.env")
-		if e != nil {
-			t.Fatal("configuration unavailable")
-		}
-		scan := bufio.NewScanner(f)
-		for scan.Scan() {
-			s := strings.TrimSpace(scan.Text())
-			if s == "" || strings.HasPrefix(s, "#") {
-				continue
-			}
-			key, value, ok := strings.Cut(s, "=")
-			if ok {
-				t.Setenv(strings.TrimSpace(key), strings.Trim(strings.TrimSpace(value), "\"'"))
-			}
-		}
-		f.Close()
-		rawDatabaseURL = os.Getenv("DATABASE_URL")
+		t.Fatal("set KNOWLEDGE_TEST_DATABASE_URL to an isolated PostgreSQL instance")
 	}
 	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("HTTPS_PROXY", "")
@@ -137,6 +121,17 @@ func TestKnowledgeCloudIntegration(t *testing.T) {
 	if e = db.QueryRowContext(ctx, `SELECT visibility='private' AND NOT application_shared FROM knowledge_bases WHERE id=$1`, legacy).Scan(&private); e != nil || !private {
 		t.Fatal("legacy data not private", e)
 	}
+	t.Run("eval migration 26-25-26", func(t *testing.T) { testEvalMigration(t, ctx, db) })
+	if e = goose.DownToContext(ctx, db, ".", 24); e != nil {
+		t.Fatal(e)
+	}
+	var dropped bool
+	if e = db.QueryRowContext(ctx, "SELECT to_regclass('knowledge_version_images') IS NULL").Scan(&dropped); e != nil || !dropped {
+		t.Fatal("0025 rollback", e)
+	}
+	if e = goose.UpToContext(ctx, db, ".", 25); e != nil {
+		t.Fatal(e)
+	}
 	if e = goose.DownToContext(ctx, db, ".", 15); e != nil {
 		t.Fatal(e)
 	}
@@ -183,7 +178,7 @@ func TestKnowledgeCloudIntegration(t *testing.T) {
 	embedding := &knowledgeFixtureEmbedder{}
 	service := k.New(repository, objects, embedding, 0.5)
 	defer func() {
-		rows, e := pool.Query(context.Background(), "SELECT object_key FROM knowledge_versions")
+		rows, e := pool.Query(context.Background(), "SELECT object_key FROM knowledge_versions UNION SELECT object_key FROM knowledge_version_images")
 		if e != nil {
 			t.Error(e)
 			return
@@ -249,6 +244,7 @@ func TestKnowledgeCloudIntegration(t *testing.T) {
 	if !ready {
 		t.Fatal("River did not publish version")
 	}
+	t.Run("eval attribution lifecycle", func(t *testing.T) { testEvalLifecycle(t, ctx, pool, kb.ID, alice, bob, admin) })
 	t.Log("real PostgreSQL + River pipeline passed; embedding is a fixture")
 	matches, _, e := service.Search(ctx, owner, k.SearchRequest{KBIDs: []string{kb.ID}, Query: "报销材料"})
 	if e != nil || len(matches) == 0 || matches[0].VersionID != doc.ActiveVersion || matches[0].Locator.Line == 0 {
@@ -418,6 +414,9 @@ func TestKnowledgeCloudIntegration(t *testing.T) {
 		raw, _ := io.ReadAll(res.Body)
 		if res.StatusCode != want {
 			t.Fatalf("HTTP want %d got %d: %s", want, res.StatusCode, raw)
+		}
+		if want == 200 {
+			assertKnowledgeSearchWire(t, raw)
 		}
 		if bytes.Contains(raw, []byte("SECRET")) {
 			t.Fatal("provider details leaked")
@@ -606,4 +605,27 @@ func TestKnowledgeCloudIntegration(t *testing.T) {
 		}
 	}
 	t.Log("migration up/down, legacy privacy, session identities, API scopes/grants, atomic versions, deletion/revocation races passed")
+	t.Run("ImagePublishRollback", func(t *testing.T) {
+		// Stage without enqueueing so this test can inject a failing image in Publish.
+		isolated := repo.NewKnowledgeRepository(pool, func(context.Context, pgx.Tx, string) error { return nil })
+		testImagePublishRollback(t, ctx, k.New(isolated, objects, embedding, 0.5), pool, owner)
+	})
+	t.Run("DOCXImages", func(t *testing.T) {
+		worker, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Workers: workers, Queues: map[string]river.QueueConfig{k.Queue: {MaxWorkers: 1}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = worker.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := worker.Stop(stop); err != nil {
+				t.Error(err)
+			}
+		}()
+		testVersionImageLifecycle(t, ctx, service, owner, bob, admin)
+	})
+
 }

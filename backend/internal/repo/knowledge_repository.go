@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 	k "github.com/zenith-wang/it-wiki/backend/internal/knowledge"
 	"github.com/zenith-wang/it-wiki/backend/internal/registry"
 	"github.com/zenith-wang/it-wiki/backend/internal/repo/generated"
@@ -20,8 +21,9 @@ import (
 type Enqueue func(context.Context, pgx.Tx, string) error
 
 type KnowledgeRepository struct {
-	pool    *pgxpool.Pool
-	enqueue Enqueue
+	pool      *pgxpool.Pool
+	enqueue   Enqueue
+	EvalQueue *river.Client[pgx.Tx]
 }
 
 func NewKnowledgeRepository(p *pgxpool.Pool, enqueue Enqueue) *KnowledgeRepository {
@@ -55,8 +57,17 @@ func (r *KnowledgeRepository) mutate(ctx context.Context, fn func(*generated.Que
 	if e = fn(generated.New(tx), tx); e != nil {
 		return e
 	}
-	return tx.Commit(ctx)
+	if e = tx.Commit(ctx); e != nil {
+		return &commitError{e}
+	}
+	return nil
 }
+
+// A lost COMMIT reply may mean PostgreSQL committed before the connection failed.
+type commitError struct{ error }
+
+func (e *commitError) Unwrap() error { return e.error }
+
 func base(b generated.KnowledgeBase, manage bool) k.KB {
 	return k.KB{ID: b.ID.String(), Name: b.Name, Description: b.Description, Visibility: b.Visibility, Department: b.Department, DepartmentID: b.DepartmentID, Members: b.Members, Manage: manage, Model: b.EmbedModel, Dim: int(b.EmbedDim)}
 }
@@ -347,12 +358,18 @@ func (r *KnowledgeRepository) Preview(ctx context.Context, p k.Principal, id str
 	if e != nil {
 		return k.Version{}, e
 	}
-	if ks(d.ActiveVersionID) != id {
+	if ks(d.ActiveVersionID) != v.ID.String() {
 		if _, e = docAccess(ctx, q, p, v.DocumentID.String(), true); e != nil {
 			return k.Version{}, e
 		}
 	}
-	return version(v), nil
+	out := version(v)
+	images, e := r.VersionImages(ctx, p, []string{out.ID})
+	if e != nil {
+		return k.Version{}, e
+	}
+	out.Images = images[out.ID]
+	return out, nil
 }
 func (r *KnowledgeRepository) Retry(ctx context.Context, p k.Principal, id string) error {
 	return r.mutate(ctx, func(q *generated.Queries, tx pgx.Tx) error {

@@ -71,8 +71,11 @@ func coverage(terms []string, text string) float32 {
 	return float32(n) / float32(len(terms))
 }
 func validRewrite(original, rewritten string) bool {
+	return rewriteRejectReason(original, rewritten) == ""
+}
+func rewriteRejectReason(original, rewritten string) string {
 	if !utf8.ValidString(rewritten) || rewritten == "" || utf8.RuneCountInString(rewritten) > 4000 {
-		return false
+		return "over_budget"
 	}
 	// Numbers/identifiers and explicit qualifiers must survive the rewrite.
 	atoms := func(text string) map[string]bool {
@@ -86,19 +89,19 @@ func validRewrite(original, rewritten string) bool {
 	}
 	a, b := atoms(original), atoms(rewritten)
 	if len(a) != len(b) {
-		return false
+		return "atom_mismatch"
 	}
 	for token := range a {
 		if !b[token] {
-			return false
+			return "atom_mismatch"
 		}
 	}
 	for _, term := range []string{"不", "未", "无", "禁止", "仅", "境内", "境外", "国内", "国外", "之前", "之后", "以上", "以下", "元", "美元", "天", "月", "年", "%"} {
 		if strings.Contains(original, term) != strings.Contains(rewritten, term) {
-			return false
+			return "qualifier_changed"
 		}
 	}
-	return true
+	return ""
 }
 func (s *Service) retrieve(ctx context.Context, p Principal, in SearchRequest) ([]Match, RetrievalInfo, error) {
 	info := RetrievalInfo{Strategy: "hybrid_rrf", Rewrite: "not_configured", Rerank: "local", Warnings: []string{}}
@@ -109,7 +112,7 @@ func (s *Service) retrieve(ctx context.Context, p Principal, in SearchRequest) (
 		cancel()
 		q = strings.TrimSpace(q)
 		withinBudget := s.embeddingInputLimit() <= 0 || len(q) <= s.embeddingInputLimit()
-		if err == nil && withinBudget && validRewrite(in.Query, q) {
+		if err == nil && withinBudget && rewriteRejectReason(in.Query, q) == "" {
 			info.Rewrite = "applied"
 			if q != in.Query {
 				queries = append(queries, q)
@@ -210,7 +213,23 @@ func (s *Service) retrieve(ctx context.Context, p Principal, in SearchRequest) (
 		matches = matches[:in.TopK]
 	}
 	matches, err = s.Repo.Recheck(ctx, p, in.KBIDs, matches)
-	return matches, info, err
+	if err != nil || len(matches) == 0 {
+		return matches, info, err
+	}
+	ids := make([]string, 0, len(matches))
+	for _, m := range matches {
+		if !slices.Contains(ids, m.VersionID) {
+			ids = append(ids, m.VersionID)
+		}
+	}
+	images, err := s.Repo.VersionImages(ctx, p, ids)
+	if err != nil {
+		return nil, info, err
+	}
+	for i := range matches {
+		matches[i].Images = matchImages(matches[i], images[matches[i].VersionID])
+	}
+	return matches, info, nil
 }
 func fuse(query string, lists [][]Match) []Match {
 	type entry struct {

@@ -487,6 +487,7 @@ func parseDOCX(ctx context.Context, data []byte, p *Preview) {
 	flushPending := func() {
 		for _, b := range pending {
 			b.Locator.Heading = heading
+			p.images[b.image-1].heading = heading
 			p.Blocks = append(p.Blocks, b)
 		}
 		pending = nil

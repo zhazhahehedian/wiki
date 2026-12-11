@@ -26,7 +26,7 @@ type Service struct {
 		ValidateSelection(context.Context, string, string, []string) (string, error)
 	}
 	Optimizer QueryOptimizer
-	// Vision is optional; without it DOCX images keep only alternative text.
+	// Vision optionally adds searchable transcriptions to DOCX images.
 	Vision   ImageDescriber
 	Repo     Repository
 	storage  ports.ObjectStorage
@@ -190,7 +190,15 @@ func (s *Service) Process(ctx context.Context, id string) error {
 		}
 		vectors = append(vectors, batch...)
 	}
-	e = s.Repo.Publish(ctx, v, blocks, vectors)
+	images, keys, e := s.uploadImages(ctx, v, preview.images)
+	if e != nil {
+		s.discardImages(keys)
+		return fail("image_storage_failed", true)
+	}
+	e = s.Repo.Publish(ctx, v, blocks, vectors, images)
+	if e != nil && !errors.Is(e, ErrPublishUncertain) {
+		s.discardImages(keys)
+	}
 	if errors.Is(e, ErrConflict) || errors.Is(e, ErrNotFound) {
 		return nil
 	}

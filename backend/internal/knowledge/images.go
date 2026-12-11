@@ -15,6 +15,10 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 )
 
 // ImageDescriber transcribes one document image into retrievable text.
@@ -35,6 +39,9 @@ const (
 var visionRetryDelay = 2 * time.Second
 
 type imageOutcome struct {
+	mime                  string
+	data                  []byte
+	width, height         int
 	text                  string
 	decorative, truncated bool
 	problem               string
@@ -52,19 +59,19 @@ func (s *Service) resolveImages(ctx context.Context, p *Preview) error {
 	blocked := p.blocked()
 	useModel := s.Vision != nil && !blocked
 	outcomes := map[string]*imageOutcome{}
-	type job struct {
-		outcome *imageOutcome
-		mime    string
-		data    []byte
-	}
-	jobs := []job{}
-	for _, img := range p.images {
+	var jobs []*imageOutcome
+	for i := range p.images {
+		img := &p.images[i]
+		if img.index > maxRecognizedImages {
+			img.problem = fmt.Sprintf("超过单个文档 %d 张图片的上限", maxRecognizedImages)
+		}
 		if img.problem != "" || outcomes[img.key] != nil {
 			continue
 		}
 		o := &imageOutcome{}
 		outcomes[img.key] = o
-		mime, data, problem, decorative := prepareImage(img.data)
+		mime, data, width, height, problem, decorative := prepareImage(img.data)
+		o.mime, o.data, o.width, o.height = mime, data, width, height
 		switch {
 		case decorative:
 			o.decorative = true
@@ -72,34 +79,32 @@ func (s *Service) resolveImages(ctx context.Context, p *Preview) error {
 			o.problem = problem
 		case !useModel:
 			o.problem = "平台未配置视觉模型"
-		case len(jobs) >= maxRecognizedImages:
-			o.problem = fmt.Sprintf("超过单个文档 %d 张图片的识别上限", maxRecognizedImages)
 		default:
-			jobs = append(jobs, job{o, mime, data})
+			jobs = append(jobs, o)
 		}
 	}
 	if len(jobs) > 0 {
 		sem := make(chan struct{}, visionWorkers)
 		var wg sync.WaitGroup
-		for _, j := range jobs {
+		for _, o := range jobs {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
-				text, truncated, err := s.describe(ctx, j.mime, j.data)
+				text, truncated, err := s.describe(ctx, o.mime, o.data)
 				if err != nil {
-					j.outcome.problem = "视觉模型识别失败"
+					o.problem = "视觉模型识别失败"
 					return
 				}
 				text, cut := cleanImageText(text)
 				switch {
 				case text == "":
-					j.outcome.problem = "视觉模型未返回内容"
+					o.problem = "视觉模型未返回内容"
 				case strings.Trim(text, " 。.") == decorativeMarker:
-					j.outcome.decorative = true
+					o.decorative = true
 				default:
-					j.outcome.text, j.outcome.truncated = text, truncated || cut
+					o.text, o.truncated = text, truncated || cut
 				}
 			}()
 		}
@@ -110,6 +115,7 @@ func (s *Service) resolveImages(ctx context.Context, p *Preview) error {
 	}
 	problems := map[string][]int{}
 	recognized, truncated := 0, []int{}
+	var keep []docImage
 	blocks := make([]Block, 0, len(p.Blocks))
 	for _, b := range p.Blocks {
 		if b.image == 0 {
@@ -120,6 +126,11 @@ func (s *Service) resolveImages(ctx context.Context, p *Preview) error {
 		o := &imageOutcome{problem: img.problem}
 		if img.problem == "" {
 			o = outcomes[img.key]
+		}
+		if !blocked && !o.decorative && len(o.data) != 0 {
+			img.data, img.mime, img.width, img.height = o.data, o.mime, o.width, o.height
+			keep = append(keep, img)
+			b.Locator.ImageIndex = img.index
 		}
 		b.image = 0
 		switch {
@@ -149,7 +160,7 @@ func (s *Service) resolveImages(ctx context.Context, p *Preview) error {
 		}
 		blocks = append(blocks, b)
 	}
-	p.Blocks, p.images = blocks, nil
+	p.Blocks, p.images = blocks, keep
 	if blocked {
 		return nil
 	}
@@ -202,37 +213,42 @@ func (s *Service) describe(ctx context.Context, mime string, data []byte) (strin
 
 // prepareImage checks the formats and dimensions accepted by vision models.
 // GIF is converted to PNG; EMF/WMF/SVG and other vector formats are rejected.
-func prepareImage(data []byte) (mime string, out []byte, problem string, decorative bool) {
+func prepareImage(data []byte) (mime string, out []byte, width, height int, problem string, decorative bool) {
+	if len(data) > maxImageBytes {
+		return "", nil, 0, 0, "图片超过 10 MiB", false
+	}
 	mime = imageMIME(data)
 	if mime == "" {
-		return "", nil, "格式不受支持，如 EMF/WMF 矢量图", false
+		return "", nil, 0, 0, "格式不受支持，如 EMF/WMF 矢量图", false
 	}
-	out = data
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return "", nil, 0, 0, "图片损坏", false
+	}
+	w, h := cfg.Width, cfg.Height
 	if mime == "image/gif" {
+		// Bound the decoded frame before allocating it for conversion.
+		if int64(w)*int64(h) > 32<<20 {
+			return "", nil, 0, 0, "GIF 解码尺寸过大", false
+		}
 		img, err := gif.Decode(bytes.NewReader(data))
 		var buf bytes.Buffer
 		if err != nil || png.Encode(&buf, img) != nil {
-			return "", nil, "图片损坏", false
+			return "", nil, 0, 0, "图片损坏", false
 		}
-		mime, out = "image/png", buf.Bytes()
+		if buf.Len() > maxImageBytes {
+			return "", nil, 0, 0, "图片超过 10 MiB", false
+		}
+		mime, data = "image/png", buf.Bytes()
+		w, h = img.Bounds().Dx(), img.Bounds().Dy()
 	}
-	if mime == "image/png" || mime == "image/jpeg" {
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(out))
-		if err != nil {
-			return "", nil, "图片损坏", false
-		}
-		w, h := cfg.Width, cfg.Height
-		if w <= 10 || h <= 10 || (w < 32 && h < 32) {
-			return "", nil, "", true
-		}
-		if max(w, h) > 200*min(w, h) {
-			return "", nil, "宽高比超出模型限制", false
-		}
+	if w <= 10 || h <= 10 || (w < 32 && h < 32) {
+		return "", nil, 0, 0, "", true
 	}
-	if len(out) > maxImageBytes {
-		return "", nil, "图片超过 10 MiB", false
+	if int64(max(w, h)) > 200*int64(min(w, h)) {
+		return "", nil, 0, 0, "宽高比超出模型限制", false
 	}
-	return mime, out, "", false
+	return mime, data, w, h, "", false
 }
 
 func imageMIME(data []byte) string {

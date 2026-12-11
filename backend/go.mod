@@ -18,6 +18,7 @@ require (
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.37.1
 	github.com/riverqueue/river/rivertype v0.37.1
 	github.com/yuin/goldmark v1.8.2
+	golang.org/x/image v0.48.0
 	golang.org/x/net v0.62.0
 	gopkg.in/yaml.v3 v3.0.1
 )

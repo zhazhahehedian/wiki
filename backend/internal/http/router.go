@@ -86,6 +86,7 @@ func newRouter(h Handlers) http.Handler {
 
 		if h.Knowledge != nil {
 			r.Post("/knowledge/search", h.Knowledge.MachineSearch)
+			r.Get("/knowledge/images/{id}", h.Knowledge.MachineImage)
 		}
 		r.Route("/auth/feishu", func(r chi.Router) {
 			r.Get("/start", h.Auth.Start)
@@ -120,6 +121,7 @@ func newRouter(h Handlers) http.Handler {
 				r.Delete("/knowledge/documents/{id}", h.Knowledge.DeleteDocument)
 				r.Post("/knowledge/documents/{id}/retry", h.Knowledge.Retry)
 				r.Get("/knowledge/versions/{id}", h.Knowledge.Preview)
+				r.Get("/knowledge/versions/{versionID}/images/{id}", h.Knowledge.VersionImage)
 				r.Post("/knowledge/test-search", h.Knowledge.Search)
 				r.Get("/knowledge/applications", h.Knowledge.Applications)
 				r.Get("/knowledge/audit", h.Knowledge.Audit)

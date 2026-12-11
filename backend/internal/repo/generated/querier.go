@@ -68,6 +68,8 @@ type Querier interface {
 	KnowledgeGetBase(ctx context.Context, id uuid.UUID) (KnowledgeBase, error)
 	KnowledgeGrant(ctx context.Context, arg KnowledgeGrantParams) error
 	KnowledgeGrants(ctx context.Context, applicationID uuid.UUID) ([]uuid.UUID, error)
+	KnowledgeImageAccess(ctx context.Context, id uuid.UUID) (KnowledgeImageAccessRow, error)
+	KnowledgeInsertImage(ctx context.Context, arg KnowledgeInsertImageParams) error
 	KnowledgeIssue(ctx context.Context, arg KnowledgeIssueParams) error
 	KnowledgeLatestCredential(ctx context.Context, applicationID uuid.UUID) (KnowledgeLatestCredentialRow, error)
 	KnowledgeListBases(ctx context.Context) ([]KnowledgeBase, error)
@@ -85,6 +87,7 @@ type Querier interface {
 	KnowledgeStageVersion(ctx context.Context, arg KnowledgeStageVersionParams) error
 	KnowledgeVersion(ctx context.Context, id uuid.UUID) (KnowledgeVersionRow, error)
 	KnowledgeVersionFail(ctx context.Context, arg KnowledgeVersionFailParams) error
+	KnowledgeVersionImages(ctx context.Context, versionIds []uuid.UUID) ([]KnowledgeVersionImagesRow, error)
 	KnowledgeVersionReady(ctx context.Context, id uuid.UUID) error
 	ListCapabilityAllowlist(ctx context.Context, capabilityID uuid.UUID) ([]string, error)
 	ListCapabilityDownloaders(ctx context.Context, arg ListCapabilityDownloadersParams) ([]ListCapabilityDownloadersRow, error)

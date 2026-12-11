@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -181,17 +182,46 @@ func (h *KnowledgeHandler) Search(w http.ResponseWriter, r *http.Request) {
 }
 func (h *KnowledgeHandler) MachineSearch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	auth := strings.Fields(r.Header.Get("Authorization"))
-	if len(auth) != 2 || !strings.EqualFold(auth[0], "Bearer") {
-		knowledgeError(w, r, k.ErrUnauthenticated)
-		return
-	}
-	p, e := h.service.Authenticate(r.Context(), auth[1])
+	p, e := h.machinePrincipal(r)
 	if e != nil {
 		knowledgeError(w, r, e)
 		return
 	}
 	h.search(w, r, p)
+}
+func (h *KnowledgeHandler) machinePrincipal(r *http.Request) (k.Principal, error) {
+	auth := strings.Fields(r.Header.Get("Authorization"))
+	if len(auth) != 2 || !strings.EqualFold(auth[0], "Bearer") {
+		return k.Principal{}, k.ErrUnauthenticated
+	}
+	return h.service.Authenticate(r.Context(), auth[1])
+}
+func (h *KnowledgeHandler) MachineImage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	p, err := h.machinePrincipal(r)
+	if err != nil {
+		knowledgeError(w, r, err)
+		return
+	}
+	h.image(w, r, p, "")
+}
+func (h *KnowledgeHandler) VersionImage(w http.ResponseWriter, r *http.Request) {
+	p, ok := knowledgeUser(w, r)
+	if ok {
+		h.image(w, r, p, chi.URLParam(r, "versionID"))
+	}
+}
+func (h *KnowledgeHandler) image(w http.ResponseWriter, r *http.Request, p k.Principal, versionID string) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	err := h.service.ReadImage(r.Context(), p, versionID, chi.URLParam(r, "id"), func(mime, filename string, data []byte) {
+		w.Header().Set("Content-Type", mime)
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, filename))
+		_, _ = w.Write(data)
+	})
+	if err != nil {
+		knowledgeError(w, r, err)
+	}
 }
 func (h *KnowledgeHandler) search(w http.ResponseWriter, r *http.Request, p k.Principal) {
 	start := time.Now()

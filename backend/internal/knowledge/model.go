@@ -11,14 +11,15 @@ const MaxUpload = 20 << 20
 const MaxText = 2 << 20
 
 var (
-	ErrInvalid         = errors.New("invalid_request")
-	ErrForbidden       = errors.New("knowledge_forbidden")
-	ErrUnauthenticated = errors.New("invalid_credential")
-	ErrNotFound        = errors.New("knowledge_not_found")
-	ErrConflict        = errors.New("knowledge_conflict")
-	ErrNotReady        = errors.New("knowledge_not_ready")
-	ErrUnavailable     = errors.New("knowledge_unavailable")
-	ErrLimited         = errors.New("knowledge_rate_limited")
+	ErrInvalid          = errors.New("invalid_request")
+	ErrForbidden        = errors.New("knowledge_forbidden")
+	ErrUnauthenticated  = errors.New("invalid_credential")
+	ErrNotFound         = errors.New("knowledge_not_found")
+	ErrConflict         = errors.New("knowledge_conflict")
+	ErrNotReady         = errors.New("knowledge_not_ready")
+	ErrUnavailable      = errors.New("knowledge_unavailable")
+	ErrPublishUncertain = errors.New("knowledge_publish_outcome_unknown")
+	ErrLimited          = errors.New("knowledge_rate_limited")
 )
 
 type Principal struct {
@@ -40,6 +41,9 @@ type KB struct {
 	Dim          int      `json:"dim"`
 }
 type Locator struct {
+	// ImageIndex identifies the source illustration across split transcription chunks.
+	// It is stored in the chunk locator but is private to the retrieval pipeline.
+	ImageIndex   int    `json:"-"`
 	Page         int    `json:"page,omitempty"`
 	Paragraph    int    `json:"paragraph,omitempty"`
 	ParagraphEnd int    `json:"paragraph_end,omitempty"`
@@ -70,10 +74,11 @@ type tableRow struct {
 // docImage is one image occurrence in a DOCX body. Bytes stay in memory only
 // for the current indexing run and are never serialized into the preview.
 type docImage struct {
-	index, paragraph int
-	alt, key         string
-	data             []byte
-	problem          string
+	index, paragraph        int
+	alt, key, heading, mime string
+	width, height           int
+	data                    []byte
+	problem                 string
 }
 type Diagnostic struct {
 	Code     string `json:"code"`
@@ -88,17 +93,18 @@ type Preview struct {
 	images      []docImage
 }
 type Version struct {
-	ID         string  `json:"id"`
-	DocumentID string  `json:"document_id"`
-	KBID       string  `json:"knowledge_base_id"`
-	Title      string  `json:"title"`
-	Status     string  `json:"status"`
-	Error      string  `json:"error"`
-	Preview    Preview `json:"preview"`
-	Model      string  `json:"model"`
-	Dim        int     `json:"dim"`
-	ObjectKey  string  `json:"-"`
-	Checksum   string  `json:"checksum"`
+	Images     []MatchImage `json:"images,omitempty"`
+	ID         string       `json:"id"`
+	DocumentID string       `json:"document_id"`
+	KBID       string       `json:"knowledge_base_id"`
+	Title      string       `json:"title"`
+	Status     string       `json:"status"`
+	Error      string       `json:"error"`
+	Preview    Preview      `json:"preview"`
+	Model      string       `json:"model"`
+	Dim        int          `json:"dim"`
+	ObjectKey  string       `json:"-"`
+	Checksum   string       `json:"checksum"`
 }
 type Document struct {
 	ID             string `json:"id"`
@@ -113,15 +119,39 @@ type SearchRequest struct {
 	Query string   `json:"query"`
 	TopK  int      `json:"top_k"`
 }
+
+const MaxMatchImages = 5
+
+type MatchImage struct {
+	ID        string `json:"id"`
+	Index     int    `json:"index"`
+	MIMEType  string `json:"mime_type"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
+	Alt       string `json:"alt,omitempty"`
+	Heading   string `json:"heading,omitempty"`
+	Paragraph int    `json:"paragraph,omitempty"`
+	URL       string `json:"url"`
+}
+
+// StoredImage carries private storage metadata between the indexer and repository.
+type StoredImage struct {
+	MatchImage
+	ObjectKey string `json:"-"`
+	SHA256    string `json:"-"`
+	SizeBytes int64  `json:"-"`
+}
+
 type Match struct {
-	KBID       string  `json:"knowledge_base_id"`
-	DocumentID string  `json:"document_id"`
-	VersionID  string  `json:"document_version_id"`
-	ChunkID    string  `json:"chunk_id"`
-	Title      string  `json:"title"`
-	Content    string  `json:"content"`
-	Score      float32 `json:"score"`
-	Locator    Locator `json:"locator"`
+	Images     []MatchImage `json:"images,omitempty"`
+	KBID       string       `json:"knowledge_base_id"`
+	DocumentID string       `json:"document_id"`
+	VersionID  string       `json:"document_version_id"`
+	ChunkID    string       `json:"chunk_id"`
+	Title      string       `json:"title"`
+	Content    string       `json:"content"`
+	Score      float32      `json:"score"`
+	Locator    Locator      `json:"locator"`
 }
 type Application struct {
 	ID         string     `json:"id"`
@@ -163,7 +193,9 @@ type Repository interface {
 	Retry(context.Context, Principal, string) error
 	LoadVersion(context.Context, string) (Version, error)
 	RecordPreview(context.Context, string, Preview) error
-	Publish(context.Context, Version, []Block, [][]float32) error
+	Publish(context.Context, Version, []Block, [][]float32, []StoredImage) error
+	VersionImages(context.Context, Principal, []string) (map[string][]MatchImage, error)
+	AuthorizedImage(context.Context, Principal, string, string) (StoredImage, error)
 	Fail(context.Context, string, string) error
 	Authorize(context.Context, Principal, []string) ([]KB, error)
 	Search(context.Context, []string, []float32, int, float32) ([]Match, error)

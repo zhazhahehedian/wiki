@@ -16,7 +16,7 @@ Content-Type: application/json
 
 - `knowledge_base_ids`：1–10 个 UUID，服务端去重；混入任何无权库整次 403。人员可见范围不等于应用授权；应用只能检索其显式授权的库，授权由库的管理者（Owner/Admin）在应用中勾选完成，见下文「应用自助接入」。
 - `query`：1–4000 个 Unicode 字符；`top_k` 默认 5，范围 1–20，所有库合计。未知字段（含 `user_id`、`department`、聊天历史）拒绝。
-- 请求体上限 32 KiB；每个片段最多 1200 字符，最多 20 个片段，内容量最多约 96 KiB UTF-8。客户端不能覆盖模型、scope 或授权主体。
+- 请求体上限 32 KiB；每个片段最多 1200 字符，最多 20 个片段，片段正文合计最多约 96 KiB UTF-8，图片元数据另计。客户端不能覆盖模型、scope 或授权主体。
 - 每个应用每分钟最多 60 次、最多 4 个并发；人员检索单独按用户限制。当前沿用单 Go 实例的进程内限制，重启重置；多副本部署前须改为共享配额，不能将此限制宣传为跨实例配额。
 - 检索超时 25 秒并传递取消。查询前校验完整授权范围，候选 SQL 只读取该范围和活动版本；返回前重新校验凭证、授权及活动文档状态。
 
@@ -35,6 +35,39 @@ Content-Type: application/json
   }]
 }
 ```
+
+### 命中图片与取图
+
+`matches[].images` 可选，每个片段最多 5 张。先取片段直接引用的图号及定位段落内的图片，再取同一版本、同一 FAQ 或小节完整标题下的图片。没有标题时按片段起始段至结束段后两段匹配。关联图片按段号、图号排序，按图片 ID 去重。旧版本以及没有关联图的片段省略此字段。
+
+以机器检索返回的一张 DOCX 截图为例：
+
+```json
+{
+  "id": "8327aaf5-7a4e-46c0-bf58-3fd91369d263",
+  "index": 1,
+  "mime_type": "image/png",
+  "width": 1280,
+  "height": 720,
+  "alt": "解除隔离按钮位置",
+  "heading": "WMS / 【Q1.1】如何解除物料隔离？",
+  "paragraph": 12,
+  "url": "/api/v1/knowledge/images/8327aaf5-7a4e-46c0-bf58-3fd91369d263"
+}
+```
+
+`index` 是文档内从 1 起算的出现序号，`width`、`height` 以像素计。`alt`、`heading` 和 `paragraph` 为空或零时省略。调用方使用响应中的相对路径取图。
+
+| 取图路由 | 使用方与权限 |
+|---|---|
+| `GET /api/v1/knowledge/images/{id}` | 机器检索返回此路径。每次请求携带 `Authorization: Bearer <application_token>`。凭证需有效且有 `knowledge:search` scope，应用需获授权访问该库，图片必须属于文档当前活动版本。与机器检索共享每应用限流和并发配额。 |
+| `GET /api/v1/knowledge/versions/{versionID}/images/{id}` | 人员测试检索与版本预览均返回此路径。浏览器携带 Session Cookie。图片须属于路径中的版本。活动版本对有库读权限的人员可见，历史版本仅库 Owner 或平台 Admin 可读。 |
+
+`GET /api/v1/knowledge/versions/{id}` 的顶层 `images` 列出该版本已发布的全部图片，没有图片时省略。人员取图和机器取图均检查库和文档的逻辑删除状态。无有效凭证或会话返回 401，无库授权或历史版本管理权限返回 403，图片不存在、版本错配、库或文档已删除、机器请求旧版本图片返回 404。限流返回 429。
+
+成功响应为图片字节，`Content-Type` 来自入库的 PNG、JPEG、WebP、BMP、TIFF 白名单，携带 `X-Content-Type-Options: nosniff`、`Cache-Control: private, no-store` 和 `Content-Disposition: inline; filename="image-<index>.<ext>"`。服务校验对象大小及 SHA-256，单图上限 10 MiB。
+
+### 文本结果与排序
 
 score 为最终排序信号，不是答案正确率，也不再统一表示余弦相似度。基础排序使用融合与词项覆盖分，模型重排成功时使用模型相关性分；不同模式分数不可直接比较。无匹配返回 200 和空数组。PDF 使用真实页码；TXT/Markdown 使用 1 起算行范围，DOCX 使用正文 XML 顺序中的段落范围（包括表格段落），不编造 Word 页码。`part` 标识长段切分序号。原文预览与引用共享不可变版本，接口不返回对象存储路径、密钥或未鉴权下载地址。
 
@@ -103,15 +136,17 @@ DOCX 正文中的图片（含表格单元格内图片、旧版 VML 图片和 OLE
 
 同一图片在文档内只识别一次；限流和 5xx 等临时错误最多尝试 3 次，单张最多保留 4000 字。以下情况不阻断发布，以警告列出图片编号，有替代文字时只保留替代文字：未配置视觉模型、EMF/WMF 等不支持的格式、超过 10 MiB、外部链接图片、模型拒绝或多次失败、单文档超过 200 张。宽高均小于 32 像素的图标以及模型判定为装饰的图片直接省略。文本框文字并入所在段落；Word 图表和 SmartArt 只给出警告。若文档只有图片且都未识别，按“无正文”阻断。任务被取消时整次识别作废、不发布。PDF 图片和扫描件仍不识别。
 
-`KNOWLEDGE_VISION_BASE_URL`、`KNOWLEDGE_VISION_API_KEY`、`KNOWLEDGE_VISION_MODEL` 三项同时设置或都不设置。百炼北京使用 `https://dashscope.aliyuncs.com/compatible-mode/v1` 和 `qwen3.7-plus`；`aliyuncs.com` 域名会附加 `enable_thinking=false`。单次调用超时 120 秒，最多 4 张并发，响应上限 256 KiB，不跟随重定向，不记录上游正文。图片和识别结果只用于本次索引，图片不另行保存。
+`KNOWLEDGE_VISION_BASE_URL`、`KNOWLEDGE_VISION_API_KEY`、`KNOWLEDGE_VISION_MODEL` 三项同时设置或都不设置。百炼北京使用 `https://dashscope.aliyuncs.com/compatible-mode/v1` 和 `qwen3.7-plus`；`aliyuncs.com` 域名会附加 `enable_thinking=false`。单次调用超时 120 秒，最多 4 张并发，响应上限 256 KiB，不跟随重定向，不记录上游正文。索引发布时，符合格式和大小要求的 DOCX 图片按版本保存。未配置视觉模型或识别失败时，仍保留可展示的原图和原有识别警告。GIF 首帧转 PNG，小图标、模型标记的装饰图、外链及超限图片不保存。同一版本内重复引用保留各自的图号与定位，可共用对象字节。迁移 0025 之前已发布的版本没有图片元数据，需要图片时可上传新的 DOCX 版本。
 
 上传写入 MinIO 独立对象，并在同一个数据库事务内创建待处理版本和 River 任务。checksum 去重限制在库内活动文档；版本对象校验 SHA-256 后才能解析。River `knowledge` 队列、4 个 worker、最多 3 次尝试、每次最长 30 分钟（含图片识别）：依赖/写入失败采用 River 默认退避；永久质量失败记录诊断并结束任务，用户可上传修复版或显式重试。
 
-只有全部片段 embedding 成功且数量、维度、有限非零向量均有效时，才事务性写入新版本全部片段并切换活动指针。失败保留旧活动版本；删除或新任务取代旧任务后，旧任务不能发布。旧对象/版本保留供追溯，物理清理不在 K1 自动执行；不存在自动删除历史知识数据的任务。
+只有全部片段 embedding 成功且数量、维度、有限非零向量均有效时，才事务性写入新版本全部片段与图片元数据并切换活动指针。失败保留旧活动版本；删除或新任务取代旧任务后，旧任务不能发布。旧对象/版本保留供追溯，物理清理不在 K1 自动执行；不存在自动删除历史知识数据的任务。
 
 ## 配置、迁移与评测
 
 使用平台 `EMBEDDING_BASE_URL`（包含提供商 API 前缀，如 `/v1`）、`EMBEDDING_API_KEY`、`EMBEDDING_MODEL`、`EMBEDDING_DIM`，不借用用户游乐场密钥。四项均未设置时知识服务不装配，`/api/v1/knowledge/*` 路由不存在；部分设置则拒绝启动。`KNOWLEDGE_MIN_SCORE` 默认 0.5，必须通过真实模型评测校准。
+
+0025 新增版本图片表和定位索引。回退到 0024 会移除图片元数据，已上传的对象、片段及文档活动版本指针保留。
 
 新增 0016 权限/版本表和 0017 向量维度迁移。旧 `chunks` 原样保留，K1 版本片段使用 `knowledge_chunks`；0017 固定其 vector(N) 类型，运行时校验维度。库和版本记录模型/维度/parser version。模型或维度改变不混写；需要显式重建和迁移方案，不能自动改列或删除旧知识数据。
 

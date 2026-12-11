@@ -5,6 +5,8 @@ package repo
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,21 +15,38 @@ import (
 	"github.com/zenith-wang/it-wiki/backend/internal/repo/generated"
 )
 
-// Publish atomically stores all chunks of a version and switches the active
+// storedLocator keeps the occurrence index in PostgreSQL even if splitting a long
+// transcription removes the visible image marker from a continuation chunk.
+type storedLocator struct {
+	k.Locator
+	ImageIndex int `json:"image_index,omitempty"`
+}
+
+func decodeLocator(raw []byte, loc *k.Locator) error {
+	var stored storedLocator
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		return err
+	}
+	*loc = stored.Locator
+	loc.ImageIndex = stored.ImageIndex
+	return nil
+}
+
+// Publish atomically stores all chunks and images of a version and switches the active
 // pointer. Process has already validated block/vector pairing and vectors, and
 // Stage guaranteed the version matches the base embedding model/dimension.
-func (r *KnowledgeRepository) Publish(ctx context.Context, v k.Version, blocks []k.Block, vectors [][]float32) error {
+func (r *KnowledgeRepository) Publish(ctx context.Context, v k.Version, blocks []k.Block, vectors [][]float32, images []k.StoredImage) error {
 	contents := make([]string, len(blocks))
 	locators := make([]string, len(blocks))
 	embeddings := make([]string, len(blocks))
 	for i, b := range blocks {
-		loc, e := json.Marshal(b.Locator)
+		loc, e := json.Marshal(storedLocator{Locator: b.Locator, ImageIndex: b.Locator.ImageIndex})
 		if e != nil {
 			return e
 		}
 		contents[i], locators[i], embeddings[i] = b.Content, string(loc), pgvector.NewVector(vectors[i]).String()
 	}
-	return r.mutate(ctx, func(q *generated.Queries, tx pgx.Tx) error {
+	err := r.mutate(ctx, func(q *generated.Queries, tx pgx.Tx) error {
 		d, e := q.KnowledgeLockDocument(ctx, ku(v.DocumentID))
 		if e != nil {
 			return ke(e)
@@ -43,6 +62,16 @@ func (r *KnowledgeRepository) Publish(ctx context.Context, v k.Version, blocks [
  FROM unnest($2::text[],$3::text[],$4::text[]) WITH ORDINALITY AS t(content,locator,embedding,n)`, ku(v.ID), contents, locators, embeddings); e != nil {
 			return e
 		}
+		for _, img := range images {
+			if e = q.KnowledgeInsertImage(ctx, generated.KnowledgeInsertImageParams{
+				ID: ku(img.ID), VersionID: ku(v.ID), ImageIndex: int32(img.Index),
+				ObjectKey: img.ObjectKey, MimeType: img.MIMEType, SizeBytes: img.SizeBytes,
+				Width: int32(img.Width), Height: int32(img.Height), Sha256: img.SHA256,
+				AltText: img.Alt, Heading: img.Heading, Paragraph: int32(img.Paragraph),
+			}); e != nil {
+				return e
+			}
+		}
 		if e = q.KnowledgeVersionReady(ctx, ku(v.ID)); e != nil {
 			return e
 		}
@@ -55,6 +84,34 @@ func (r *KnowledgeRepository) Publish(ctx context.Context, v k.Version, blocks [
 		}
 		return nil
 	})
+	var commit *commitError
+	if len(images) == 0 || !errors.As(err, &commit) {
+		return err
+	}
+	// Wait out the original transaction before deciding whether object cleanup is safe.
+	check, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	published := false
+	verify := r.mutate(check, func(q *generated.Queries, tx pgx.Tx) error {
+		if _, e := q.KnowledgeLockDocument(check, ku(v.DocumentID)); e != nil {
+			return e
+		}
+		rows, e := q.KnowledgeVersionImages(check, []uuid.UUID{ku(v.ID)})
+		for _, row := range rows {
+			if row.ID == ku(images[0].ID) {
+				published = true
+				break
+			}
+		}
+		return e
+	})
+	if verify != nil {
+		return errors.Join(k.ErrPublishUncertain, err)
+	}
+	if published {
+		return nil
+	}
+	return err
 }
 func (r *KnowledgeRepository) Search(ctx context.Context, ids []string, vec []float32, top int, min float32) ([]k.Match, error) {
 	kbIDs := make([]uuid.UUID, len(ids))
@@ -80,7 +137,7 @@ func (r *KnowledgeRepository) Search(ctx context.Context, ids []string, vec []fl
 		if e = rows.Scan(&m.KBID, &m.DocumentID, &m.VersionID, &m.ChunkID, &m.Title, &m.Content, &loc, &m.Score); e != nil {
 			return nil, e
 		}
-		if e = json.Unmarshal(loc, &m.Locator); e != nil {
+		if e = decodeLocator(loc, &m.Locator); e != nil {
 			return nil, e
 		}
 		out = append(out, m)
@@ -122,7 +179,7 @@ func (r *KnowledgeRepository) LexicalSearch(ctx context.Context, ids []string, t
 		if e = rows.Scan(&m.KBID, &m.DocumentID, &m.VersionID, &m.ChunkID, &m.Title, &m.Content, &loc, &m.Score); e != nil {
 			return nil, e
 		}
-		if e = json.Unmarshal(loc, &m.Locator); e != nil {
+		if e = decodeLocator(loc, &m.Locator); e != nil {
 			return nil, e
 		}
 		out = append(out, m)
