@@ -118,7 +118,7 @@
 
 ## 6. 数据模型
 
-遵循 [AGENTS.md](../../../AGENTS.md) 的数据库规约：schema 变更新增 goose migration；查询按需修改 sqlc queries，sqlc 输入变化时重新生成并调整受影响消费者。纯查询变更不要求迁移，迁移不要求无关 service 改动。新平台查询沿用 sqlc，不向 service 内散落裸 SQL。D12 恢复知识索引用途，保留 chunks/embedding/pgvector 并核实维度及旧数据归属；停止原表退役计划，不以重置数据库实现权限改造。
+遵循 [AGENTS.md](../../AGENTS.md) 的数据库规约：schema 变更新增 goose migration；查询按需修改 sqlc queries，sqlc 输入变化时重新生成并调整受影响消费者。纯查询变更不要求迁移，迁移不要求无关 service 改动。新平台查询沿用 sqlc，不向 service 内散落裸 SQL。D12 恢复知识索引用途，保留 chunks/embedding/pgvector 并核实维度及旧数据归属；停止原表退役计划，不以重置数据库实现权限改造。
 
 ### 6.1 `capabilities`
 
@@ -181,7 +181,7 @@
 - `visibility=org`:全公司登录用户可见/可取凭证。
 - `visibility=department`：新关联以 `department_id` 与当前用户真实飞书部门 ID 及其上级部门 ID 匹配（即包含所选部门的所有下级，见 2026-10-27 文档的 2026-11-06 变更）；组织架构可见范围只用于选择候选，不能当成部门归属。本人归属使用已有 OAuth 加密/刷新机制，缓存最多五分钟，过期或查询失败时不使用旧快照。历史空 `department_id` 记录保留 Admin 维护的 `platform_profiles.department` 规则，不自动按同名映射。权限和重新授权细节见 [2026-10-27 增补](2026-10-27-directory-and-publishing-api.md)。
 - `visibility=allowlist`:`capability_allowlist(capability_id, open_id)` 明确名单。
-- 账号绑定发布 API 复用 Owner/Admin 与以上审核规则；凭证按 read/write/submit 限权并强制到期，可撤销，摘要存储。提交只进入审核，不提供 API 直接上线。详见 [发布 API](../../publishing-api.md)。
+- 账号绑定发布 API 复用 Owner/Admin 与以上审核规则；凭证按 read/write/submit 限权并强制到期，可撤销，摘要存储。提交只进入审核，不提供 API 直接上线。详见 [发布 API](../publishing-api.md)。
 - Admin 始终可见/可管。
 
 ### 6.5 `credential_grants`(审计:谁取了凭证)
@@ -393,7 +393,7 @@ K1 计划新增「知识库」入口及 Admin「应用接入」管理；知识�
 
 - **D10（2026-09-06 用户确认）** 提前实施 Skill 轻量对话式生成：复用用户模型连接，提供通用工作流程模板及女娲方法适配的专家思维模板，经过需求澄清、可编辑预览、文件校验后保存 Owner 草稿。平台使用受控内置生成规则，不执行上传 Skill 或上游工具，不自动联网调研。已有 C–E 顺序与公司模型联调暂缓决定保持。
 - **D11（2026-09-19 用户确认）** 将已有授权目录完善为内部能力市场，先走通发现、详情、下载安装与「基于此创建」，继续复用治理与 Owner 草稿保存；不新增重复目录、不接外部市场、不在线执行 Skill。
-- **D12（2026-09-19 用户确认，下一 session 开发）** 定位扩展为能力市场＋知识服务平台。恢复知识库管理、文档索引与授权检索 API，供其他业务系统开发对话；对话、历史和回答生成由接入方负责。替代“不做知识库”、摄入/向量表退役及知识检索应用凭证延后等相关决定；保留市场/治理/Skill/游乐场和第三方 MCP 直连边界。以 K1 为下一开发优先级，K2/K3 分期；来源限定与质量要求按知识服务设计 §2.1：K1 为文本型文档，K2 为飞书云文档及对应 Wiki，Excel/CSV/Sheets/多维表格另行评估；当前 session 仅改规划，不启动实现或数据库迁移。见 [知识服务设计](2026-09-19-knowledge-service-design.md)与[新 session 交接](../plans/2026-09-19-knowledge-service-handoff.md)。
+- **D12（2026-09-19 用户确认，下一 session 开发）** 定位扩展为能力市场＋知识服务平台。恢复知识库管理、文档索引与授权检索 API，供其他业务系统开发对话；对话、历史和回答生成由接入方负责。替代“不做知识库”、摄入/向量表退役及知识检索应用凭证延后等相关决定；保留市场/治理/Skill/游乐场和第三方 MCP 直连边界。以 K1 为下一开发优先级，K2/K3 分期；来源限定与质量要求按知识服务设计 §2.1：K1 为文本型文档，K2 为飞书云文档及对应 Wiki，Excel/CSV/Sheets/多维表格另行评估；当前 session 仅改规划，不启动实现或数据库迁移。见 [知识服务设计](2026-09-19-knowledge-service-design.md)与[新 session 交接](../tasks/completed/2026-09-19-knowledge-service-handoff.md)。
 
 ---
 

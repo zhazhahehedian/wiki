@@ -52,7 +52,6 @@ data/
 .minio-data/
 .postgres-data/
 .cache/
-.superpowers/
 *.tsbuildinfo
 
 # ─── upload sample dumps ───────────────────────────────────

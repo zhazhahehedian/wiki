@@ -8,13 +8,13 @@
 - **模型游乐场**：用户自配 OpenAI 兼容 / Anthropic 接口，配置加密保存，流式对话不持久化。
 - **知识服务（K1）**：知识库与文档管理、解析预览、异步索引、授权检索，以及供业务系统调用的检索 API，见 [knowledge-api.md](docs/knowledge-api.md)。
 
-凭证保险箱、机器 discovery、健康检查与飞书云文档同步待实施。进度与资料索引见 [CLAUDE.md](CLAUDE.md)，设计见 [能力中心 spec](docs/superpowers/specs/2026-09-04-capability-hub-design.md) 与 [知识服务设计](docs/superpowers/specs/2026-09-19-knowledge-service-design.md)。
+凭证保险箱、机器 discovery、健康检查与飞书云文档同步待实施。进度与资料索引见 [CLAUDE.md](CLAUDE.md)，设计见 [能力中心 spec](docs/specs/2026-09-04-capability-hub-design.md) 与 [知识服务设计](docs/specs/2026-09-19-knowledge-service-design.md)。
 
 ## 对话创建 Skill
 
 在设置页配置自己的模型接口后，进入 **注册中心 → 对话创建 Skill**，选择「通用工作流程」或「专家思维 · 女娲方法」，描述希望完成的任务。可粘贴或导入文本素材，回答助手追问，再编辑名称、正文和文本附件。点击「文件预览」查看 SKILL.md/附件，确认后保存到注册中心；详情页可下载 Skill 包或继续配置草稿信息。
 
-对话和未保存草案仅在当前页面保留。生成失败或停止会保留上一版草案；生成不会自动发布，保存后成为 Owner/Admin 可管理的草稿，经审核上线后才进入授权目录。女娲模板为需求诊断与方法提炼的轻量适配，不包含自动联网研究或 Skill 执行。实现边界见[能力中心设计](docs/superpowers/specs/2026-09-04-capability-hub-design.md)决策 D10。
+对话和未保存草案仅在当前页面保留。生成失败或停止会保留上一版草案；生成不会自动发布，保存后成为 Owner/Admin 可管理的草稿，经审核上线后才进入授权目录。女娲模板为需求诊断与方法提炼的轻量适配，不包含自动联网研究或 Skill 执行。实现边界见[能力中心设计](docs/specs/2026-09-04-capability-hub-design.md)决策 D10。
 
 ## 本地开发
 

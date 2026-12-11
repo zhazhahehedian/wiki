@@ -1,6 +1,6 @@
 # 接力：K1 知识服务
 
-更新：2026-10-27。范围见 [知识服务设计](../specs/2026-09-19-knowledge-service-design.md)。
+更新：2026-10-27。范围见 [知识服务设计](../../specs/2026-09-19-knowledge-service-design.md)。
 
 ## 做到哪
 

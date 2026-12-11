@@ -2,7 +2,7 @@
 
 ## Current Direction
 
-Capability Hub is an internal capability market plus knowledge service platform. Product facts, progress, invariants and the document index live in `CLAUDE.md`; current status and environment notes live in [the K1 handoff](docs/superpowers/plans/2026-09-19-knowledge-service-handoff.md).
+Capability Hub is an internal capability market plus knowledge service platform. Product facts, progress, invariants and the document index live in `CLAUDE.md`; active design specs live in `docs/specs/`, and task dispatch follows the `docs/tasks/{todo,inprocess,completed}` workflow (see [docs/tasks/README.md](docs/tasks/README.md)). Historical K1 environment notes live in [the K1 handoff](docs/tasks/completed/2026-09-19-knowledge-service-handoff.md).
 
 ## Scope and Reading
 

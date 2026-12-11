@@ -4,7 +4,7 @@
 
 ## 1. 定位
 
-公司内部「能力市场＋知识服务平台」（2026-09-04 由 it-wiki 转向，2026-09-19 D12 扩展）。产品设计见 [能力中心 spec](docs/superpowers/specs/2026-09-04-capability-hub-design.md) 与 [知识服务设计](docs/superpowers/specs/2026-09-19-knowledge-service-design.md)。
+公司内部「能力市场＋知识服务平台」（2026-09-04 由 it-wiki 转向，2026-09-19 D12 扩展）。产品设计见 [能力中心 spec](docs/specs/2026-09-04-capability-hub-design.md) 与 [知识服务设计](docs/specs/2026-09-19-knowledge-service-design.md)。
 
 - MCP / Skill 注册、审核治理、按权限发现、内部市场下载与复用；平台不进入 MCP 运行时链路，不在线执行 Skill。
 - 知识库管理与授权检索 API；对话和回答生成由接入的业务系统负责。旧 KB 聊天 / ReAct 产品不恢复。
@@ -22,7 +22,7 @@
 | D 凭证保险箱与机器发现、E 健康检查、K2 飞书云文档同步、K3 用户委托 | 待实施 |
 | 飞书目录选择与 MCP/Skill 发布 API | 2026-10-27 经用户授权部署至 hub.sn0w.icu，迁移 18/19 已完成隔离恢复与回退验证后上线；飞书新增权限、重新授权、真实部门与直属人员读取通过，已兼容组织根节点不可见的情况；完整 API 写入链路已完成隔离验证。2026-11-06 部门可见范围改为包含所有下级部门，模拟飞书隔离验证通过；同批部署，真实账号验收待完成 |
 
-当前状态与环境细节以 [K1 交接](docs/superpowers/plans/2026-09-19-knowledge-service-handoff.md) 为准。
+任务派发与执行遵循 `docs/tasks/{todo,inprocess,completed}` 看板模式，见 [任务工作流说明](docs/tasks/README.md)；历史环境与 K1 交接细节见 [K1 交接](docs/tasks/completed/2026-09-19-knowledge-service-handoff.md)。
 
 ## 3. 技术栈与命令
 
@@ -44,14 +44,15 @@
 
 | 任务 | 资料 |
 |---|---|
+| 任务看板（todo / inprocess / completed） | [任务工作流说明](docs/tasks/README.md)（待执行任务见 `docs/tasks/todo/`） |
 | 公司电脑 Claude Code 接力 / 本批发布 | [2026-11-05 审核员与 MCP 程序包交付](docs/releases/2026-11-05-reviewers-mcp-packages.md) |
 | 角色、数据模型、治理 | 能力中心 spec §5–7 |
-| 独立审核员、授权与撤权 | [审核资格设计](docs/superpowers/specs/2026-11-05-reviewer-authorization.md) |
-| MCP 上传、下载与自行运行 | [程序包分发设计](docs/superpowers/specs/2026-11-05-mcp-package-distribution.md) |
+| 独立审核员、授权与撤权 | [审核资格设计](docs/specs/2026-11-05-reviewer-authorization.md) |
+| MCP 上传、下载与自行运行 | [程序包分发设计](docs/specs/2026-11-05-mcp-package-distribution.md) |
 | 凭证、发现、健康检查（待实施） | 能力中心 spec §8–10 |
 | 知识服务 API 与配置 | [knowledge-api.md](docs/knowledge-api.md) |
 | 飞书消息通知（审核、上线、新版本、下线） | [应用配置与规则](docs/feishu-notifications.md) |
-| 飞书组织选择、发布 API 与账号凭证 | [设计](docs/superpowers/specs/2026-10-27-directory-and-publishing-api.md)、[飞书权限与重新授权](docs/feishu-directory-setup.md)、[发布 API](docs/publishing-api.md) |
+| 飞书组织选择、发布 API 与账号凭证 | [设计](docs/specs/2026-10-27-directory-and-publishing-api.md)、[飞书权限与重新授权](docs/feishu-directory-setup.md)、[发布 API](docs/publishing-api.md) |
 | Skill 创建 / 市场 | 能力中心 spec 决策 D10（引导创建）、D11（内部市场）；FAQ 类知识库编写见 [知识库编写要求](docs/knowledge-authoring.md) |
-| 飞书认证与排错、K2 同步参考 | [飞书部署排错](docs/deploy-debug-feishu.md)、[飞书设计](docs/superpowers/specs/2026-08-08-feishu-auth-and-source-ingestion-design.md)、[同步恢复设计](docs/superpowers/specs/2026-08-09-feishu-sync-liveness-design.md) |
+| 飞书认证与排错、K2 同步参考 | [飞书部署排错](docs/deploy-debug-feishu.md)、[飞书设计](docs/specs/2026-08-08-feishu-auth-and-source-ingestion-design.md)、[同步恢复设计](docs/specs/2026-08-09-feishu-sync-liveness-design.md) |
 | 验证记录 | 结论写在第 2 节进度表；截图与日志不入库。2026-12-10 前的验证记录见提交 `9d1073f` 的 `docs/verification/` |
