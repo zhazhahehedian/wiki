@@ -3,17 +3,123 @@ package knowledge
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+const (
+	DefaultImageURLTTL = 15 * time.Minute
+	MinImageURLTTL     = time.Minute
+	MaxImageURLTTL     = 24 * time.Hour
+)
+
+// DeriveImageSigningKey creates a domain-separated HMAC-SHA256 key so image URL
+// signatures never reuse raw platform encryption secrets directly.
+func DeriveImageSigningKey(secret string) []byte {
+	if secret == "" {
+		return nil
+	}
+	sum := sha256.Sum256([]byte("capability-hub:knowledge-image-url:v1:" + secret))
+	return sum[:]
+}
+
+func (s *Service) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func (s *Service) imageURLTTL() time.Duration {
+	if s.ImageURLTTL >= MinImageURLTTL && s.ImageURLTTL <= MaxImageURLTTL {
+		return s.ImageURLTTL
+	}
+	return DefaultImageURLTTL
+}
+
+func signImageAccess(key []byte, imageID, appID, credID string, exp int64) string {
+	mac := hmac.New(sha256.New, key)
+	_, _ = fmt.Fprintf(mac, "v1|%s|%s|%s|%d", imageID, appID, credID, exp)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// FormatImageURL builds the external URL returned for one image. Machine search
+// URLs include a short-lived HMAC signature when ImageSigningKey is configured,
+// allowing external chat clients to preview images directly while still
+// enforcing real-time credential, grant, deletion and active-version checks.
+func (s *Service) FormatImageURL(p Principal, versionID, imageID string) string {
+	var path string
+	if p.ApplicationID != "" {
+		path = "/api/v1/knowledge/images/" + imageID
+		if len(s.ImageSigningKey) > 0 && p.CredentialID != "" {
+			exp := s.clock().Add(s.imageURLTTL()).Unix()
+			sig := signImageAccess(s.ImageSigningKey, imageID, p.ApplicationID, p.CredentialID, exp)
+			path = fmt.Sprintf("%s?app=%s&cred=%s&exp=%d&sig=%s",
+				path, url.QueryEscape(p.ApplicationID), url.QueryEscape(p.CredentialID), exp, sig)
+		}
+	} else {
+		path = "/api/v1/knowledge/versions/" + versionID + "/images/" + imageID
+	}
+	if base := strings.TrimRight(s.PublicBaseURL, "/"); base != "" {
+		return base + path
+	}
+	return path
+}
+
+func (s *Service) decorateImageURLs(p Principal, versionID string, images []MatchImage) {
+	for i := range images {
+		if images[i].ID == "" {
+			continue
+		}
+		images[i].URL = s.FormatImageURL(p, versionID, images[i].ID)
+	}
+}
+
+// VerifyImageSignature validates a signed machine image preview URL and returns
+// the bound application/credential principal for real-time authorization checks.
+func (s *Service) VerifyImageSignature(imageID, appID, credID, expRaw, sig string) (Principal, error) {
+	if len(s.ImageSigningKey) == 0 || imageID == "" || appID == "" || credID == "" || expRaw == "" || sig == "" {
+		return Principal{}, ErrUnauthenticated
+	}
+	appUUID, err := uuid.Parse(appID)
+	if err != nil {
+		return Principal{}, ErrUnauthenticated
+	}
+	credUUID, err := uuid.Parse(credID)
+	if err != nil {
+		return Principal{}, ErrUnauthenticated
+	}
+	exp, err := strconv.ParseInt(expRaw, 10, 64)
+	if err != nil {
+		return Principal{}, ErrUnauthenticated
+	}
+	now := s.clock().Unix()
+	if exp < now || exp > now+int64((MaxImageURLTTL+time.Minute)/time.Second) {
+		return Principal{}, ErrUnauthenticated
+	}
+	provided, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil {
+		return Principal{}, ErrUnauthenticated
+	}
+	expected := signImageAccess(s.ImageSigningKey, imageID, appUUID.String(), credUUID.String(), exp)
+	expectedBytes, err := base64.RawURLEncoding.DecodeString(expected)
+	if err != nil || !hmac.Equal(provided, expectedBytes) {
+		return Principal{}, ErrUnauthenticated
+	}
+	return Principal{ApplicationID: appUUID.String(), CredentialID: credUUID.String()}, nil
+}
 
 // Image objects are private to this publish attempt. Repeated references share
 // the bytes but keep independent occurrence IDs, locators and alternative text.
@@ -122,7 +228,7 @@ var imageExtensions = map[string]string{
 // ReadImage holds the principal's quota until the caller finishes writing.
 // Recheck after object I/O so revocation or replacement during a slow GET wins.
 func (s *Service) ReadImage(ctx context.Context, p Principal, versionID, id string, write func(mime, filename string, data []byte)) error {
-	release, err := s.acquire(p)
+	release, err := s.acquireImage(p)
 	if err != nil {
 		return err
 	}

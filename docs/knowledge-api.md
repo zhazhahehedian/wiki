@@ -52,20 +52,20 @@ Content-Type: application/json
   "alt": "解除隔离按钮位置",
   "heading": "WMS / 【Q1.1】如何解除物料隔离？",
   "paragraph": 12,
-  "url": "/api/v1/knowledge/images/8327aaf5-7a4e-46c0-bf58-3fd91369d263"
+  "url": "https://hub.example.com/api/v1/knowledge/images/8327aaf5-7a4e-46c0-bf58-3fd91369d263?app=...&cred=...&exp=...&sig=..."
 }
 ```
 
-`index` 是文档内从 1 起算的出现序号，`width`、`height` 以像素计。`alt`、`heading` 和 `paragraph` 为空或零时省略。调用方使用响应中的相对路径取图。
+`index` 是文档内从 1 起算的出现序号，`width`、`height` 以像素计。`alt`、`heading` 和 `paragraph` 为空或零时省略。服务端优先使用 `KNOWLEDGE_PUBLIC_BASE_URL` 拼出完整链接；未配置时自动从 `FEISHU_REDIRECT_URL` 或 `FRONTEND_ORIGIN` 提取 `scheme://host`。
 
 | 取图路由 | 使用方与权限 |
 |---|---|
-| `GET /api/v1/knowledge/images/{id}` | 机器检索返回此路径。每次请求携带 `Authorization: Bearer <application_token>`。凭证需有效且有 `knowledge:search` scope，应用需获授权访问该库，图片必须属于文档当前活动版本。与机器检索共享每应用限流和并发配额。 |
-| `GET /api/v1/knowledge/versions/{versionID}/images/{id}` | 人员测试检索与版本预览均返回此路径。浏览器携带 Session Cookie。图片须属于路径中的版本。活动版本对有库读权限的人员可见，历史版本仅库 Owner 或平台 Admin 可读。 |
+| `GET /api/v1/knowledge/images/{id}` | 机器检索返回此完整链接。支持两种鉴权：① 链接自带的平台短时 HMAC 签名参数（`app`、`cred`、`exp`、`sig`，默认 15 分钟有效，可通过 `KNOWLEDGE_IMAGE_URL_TTL` 在 `1m`–`24h` 调整），便于外部聊天/Markdown 直接 `![](url)` 预览；② 携带 `Authorization: Bearer <application_token>` 直接请求（提供 Authorization 头时不回退查询签名）。两种方式均实时校验凭证未撤销/过期、应用已获库授权、库与文档未删除且仍为活动版本。图片读取使用独立并发配额（每应用 20 并发、每分钟 300 次），避免单条回答加载多张图触发搜索限流。 |
+| `GET /api/v1/knowledge/versions/{versionID}/images/{id}` | 人员测试检索与版本预览返回此完整链接。浏览器携带 Session Cookie。图片须属于路径中的版本。活动版本对有库读权限的人员可见，历史版本仅库 Owner 或平台 Admin 可读。 |
 
-`GET /api/v1/knowledge/versions/{id}` 的顶层 `images` 列出该版本已发布的全部图片，没有图片时省略。人员取图和机器取图均检查库和文档的逻辑删除状态。无有效凭证或会话返回 401，无库授权或历史版本管理权限返回 403，图片不存在、版本错配、库或文档已删除、机器请求旧版本图片返回 404。限流返回 429。
+`GET /api/v1/knowledge/versions/{id}` 的顶层 `images` 列出该版本已发布的全部图片，没有图片时省略。人员取图和机器取图均检查库和文档的逻辑删除状态。无有效凭证/签名或会话返回 401，无库授权或历史版本管理权限返回 403，图片不存在、版本错配、库或文档已删除、机器请求旧版本图片返回 404。限流返回 429。
 
-成功响应为图片字节，`Content-Type` 来自入库的 PNG、JPEG、WebP、BMP、TIFF 白名单，携带 `X-Content-Type-Options: nosniff`、`Cache-Control: private, no-store` 和 `Content-Disposition: inline; filename="image-<index>.<ext>"`。服务校验对象大小及 SHA-256，单图上限 10 MiB。
+成功响应为图片字节，`Content-Type` 来自入库的 PNG、JPEG、WebP、BMP、TIFF 白名单，携带 `X-Content-Type-Options: nosniff`、`Cache-Control: private, no-store`、`Referrer-Policy: no-referrer` 和 `Content-Disposition: inline; filename="image-<index>.<ext>"`。服务校验对象大小及 SHA-256，单图上限 10 MiB。访问日志仅记录路径，不记录查询签名。
 
 ### 文本结果与排序
 

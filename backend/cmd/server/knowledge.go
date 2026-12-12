@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/zenith-wang/it-wiki/backend/internal/config"
 	"github.com/zenith-wang/it-wiki/backend/internal/domain/ports"
 	httpx "github.com/zenith-wang/it-wiki/backend/internal/http"
 	"github.com/zenith-wang/it-wiki/backend/internal/infra/embedder"
@@ -21,10 +23,43 @@ import (
 	"github.com/zenith-wang/it-wiki/backend/internal/repo"
 )
 
+func resolveKnowledgePublicBaseURL(explicit, redirectURL, frontendOrigin string) (string, error) {
+	if raw := strings.TrimSpace(explicit); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return "", fmt.Errorf("invalid KNOWLEDGE_PUBLIC_BASE_URL")
+		}
+		return strings.TrimRight(u.String(), "/"), nil
+	}
+	for _, fallback := range []string{redirectURL, frontendOrigin} {
+		raw := strings.TrimSpace(fallback)
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil {
+			return u.Scheme + "://" + u.Host, nil
+		}
+	}
+	return "", nil
+}
+
+func parseKnowledgeImageURLTTL(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return knowledge.DefaultImageURLTTL, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < knowledge.MinImageURLTTL || d > knowledge.MaxImageURLTTL {
+		return 0, fmt.Errorf("invalid KNOWLEDGE_IMAGE_URL_TTL (allowed %s to %s)", knowledge.MinImageURLTTL, knowledge.MaxImageURLTTL)
+	}
+	return d, nil
+}
+
 // buildKnowledge validates all knowledge configuration. Without platform
 // embedding configuration the knowledge service is not wired at all and both
 // returned values are nil.
-func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage) (*httpx.KnowledgeHandler, *river.Client[pgx.Tx], error) {
+func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage, cfg *config.Config) (*httpx.KnowledgeHandler, *river.Client[pgx.Tx], error) {
 	model, base, key := os.Getenv("EMBEDDING_MODEL"), os.Getenv("EMBEDDING_BASE_URL"), os.Getenv("EMBEDDING_API_KEY")
 	configured := model != "" || base != "" || key != ""
 	dim := 0
@@ -60,6 +95,22 @@ func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage) (*httpx.Kno
 			return nil, nil, fmt.Errorf("knowledge requires complete valid KNOWLEDGE_VISION configuration")
 		}
 		vision = v
+	}
+	redirectURL, frontendOrigin, oauthKey := "", "", ""
+	if cfg != nil {
+		redirectURL, frontendOrigin, oauthKey = cfg.FeishuRedirectURL, cfg.FrontendOrigin, cfg.OAuthEncryptionKey
+	}
+	publicBaseURL, err := resolveKnowledgePublicBaseURL(os.Getenv("KNOWLEDGE_PUBLIC_BASE_URL"), redirectURL, frontendOrigin)
+	if err != nil {
+		return nil, nil, err
+	}
+	imageURLTTL, err := parseKnowledgeImageURLTTL(os.Getenv("KNOWLEDGE_IMAGE_URL_TTL"))
+	if err != nil {
+		return nil, nil, err
+	}
+	signingSecret := strings.TrimSpace(os.Getenv("KNOWLEDGE_IMAGE_SIGNING_KEY"))
+	if signingSecret == "" {
+		signingSecret = oauthKey
 	}
 	if !configured {
 		return nil, nil, nil
@@ -98,6 +149,9 @@ func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage) (*httpx.Kno
 	s.Optimizer = optimizer
 	s.OptimizerModel = optModel
 	s.Vision = vision
+	s.PublicBaseURL = publicBaseURL
+	s.ImageSigningKey = knowledge.DeriveImageSigningKey(signingSecret)
+	s.ImageURLTTL = imageURLTTL
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &knowledge.Worker{Service: s})
 	river.AddWorker(workers, &knowledge.EvalWorker{Service: s})

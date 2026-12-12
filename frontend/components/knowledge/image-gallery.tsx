@@ -8,6 +8,7 @@ import {
   ImageIcon,
   Maximize2,
 } from "lucide-react";
+import { apiURL } from "@/lib/api/client";
 import type { MatchImage } from "@/lib/api/knowledge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,10 @@ interface ImageGalleryProps {
   title?: string;
   compact?: boolean;
   className?: string;
+}
+
+function resolveImageURL(raw: string): string {
+  return /^https?:\/\//i.test(raw) ? raw : apiURL(raw);
 }
 
 /**
@@ -84,7 +89,7 @@ export function ImageGallery({
               {/* Authenticated same-origin /api/v1/knowledge/... image URL */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={img.url}
+                src={resolveImageURL(img.url)}
                 alt={img.alt || `文档图片 ${img.index}`}
                 loading="lazy"
                 className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
@@ -145,7 +150,7 @@ export function ImageGallery({
               <div className="relative flex max-h-[68vh] min-h-[260px] items-center justify-center overflow-auto bg-slate-950/[0.03] p-4">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={active.url}
+                  src={resolveImageURL(active.url)}
                   alt={active.alt || `文档图片 ${active.index}`}
                   className="max-h-[62vh] max-w-full rounded-lg object-contain shadow-sm ring-1 ring-slate-200"
                 />
@@ -182,7 +187,7 @@ export function ImageGallery({
                   )}
                 </div>
                 <a
-                  href={active.url}
+                  href={resolveImageURL(active.url)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"

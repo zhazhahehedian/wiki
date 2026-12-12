@@ -28,8 +28,15 @@ type Service struct {
 	Optimizer      QueryOptimizer
 	OptimizerModel string
 	// Vision optionally adds searchable transcriptions to DOCX images.
-	Vision   ImageDescriber
-	Repo     Repository
+	Vision ImageDescriber
+	// PublicBaseURL prefixes returned image URLs (scheme://host, no trailing slash).
+	PublicBaseURL string
+	// ImageSigningKey signs short-lived machine image preview URLs with HMAC-SHA256.
+	ImageSigningKey []byte
+	// ImageURLTTL bounds signed image URL lifetime; defaults to DefaultImageURLTTL.
+	ImageURLTTL time.Duration
+	now         func() time.Time
+	Repo        Repository
 	storage  ports.ObjectStorage
 	embed    ports.Embedder
 	minScore float32
@@ -249,10 +256,18 @@ func ValidateSearch(in *SearchRequest) error {
 	return nil
 }
 func (s *Service) acquire(p Principal) (func(), error) {
-	key := p.ApplicationID
-	if key == "" {
-		key = "user:" + p.UserID
+	return s.acquireLimit(limitKey(p), 4, 60)
+}
+func (s *Service) acquireImage(p Principal) (func(), error) {
+	return s.acquireLimit("img:"+limitKey(p), 20, 300)
+}
+func limitKey(p Principal) string {
+	if p.ApplicationID != "" {
+		return p.ApplicationID
 	}
+	return "user:" + p.UserID
+}
+func (s *Service) acquireLimit(key string, maxActive, maxRequests int) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
@@ -270,12 +285,20 @@ func (s *Service) acquire(p Principal) (func(), error) {
 		l.requests = 0
 		l.window = now
 	}
-	if l.active >= 4 || l.requests >= 60 {
+	if l.active >= maxActive || l.requests >= maxRequests {
 		return nil, ErrLimited
 	}
 	l.active++
 	l.requests++
 	return func() { s.mu.Lock(); l.active--; s.mu.Unlock() }, nil
+}
+func (s *Service) Preview(ctx context.Context, p Principal, id string) (Version, error) {
+	v, err := s.Repo.Preview(ctx, p, id)
+	if err != nil {
+		return Version{}, err
+	}
+	s.decorateImageURLs(p, v.ID, v.Images)
+	return v, nil
 }
 
 // Search returns authorized matches and how they were retrieved. Nothing is

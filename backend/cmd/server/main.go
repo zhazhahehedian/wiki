@@ -129,7 +129,7 @@ func run() error {
 		registryService.WithDirectory(directoryService)
 		directoryHandler = httpx.NewDirectoryHandler(directoryService)
 	}
-	knowledgeHandler, knowledgeWorker, err := buildKnowledge(pool, mc)
+	knowledgeHandler, knowledgeWorker, err := buildKnowledge(pool, mc, cfg)
 	if err != nil {
 		return err
 	}

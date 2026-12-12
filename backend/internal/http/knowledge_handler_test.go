@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	k "github.com/zenith-wang/it-wiki/backend/internal/knowledge"
 )
 
@@ -88,6 +90,7 @@ func TestKnowledgeSearchAuditMatchesResponse(t *testing.T) {
 
 type imageReadRepo struct {
 	auditedSearchRepo
+	wantApp   string
 	img       k.StoredImage
 	checks    int
 	secondErr error
@@ -95,7 +98,11 @@ type imageReadRepo struct {
 
 func (r *imageReadRepo) AuthorizedImage(_ context.Context, p k.Principal, versionID, id string) (k.StoredImage, error) {
 	r.checks++
-	if p.ApplicationID != "app" || p.UserID != "" || versionID != "" {
+	wantApp := r.wantApp
+	if wantApp == "" {
+		wantApp = "app"
+	}
+	if p.ApplicationID != wantApp || p.UserID != "" || versionID != "" {
 		return k.StoredImage{}, k.ErrForbidden
 	}
 	if r.checks == 2 && r.secondErr != nil {
@@ -137,5 +144,58 @@ func TestImageHTTPValidatesMetadataAndRechecksBeforeWriting(t *testing.T) {
 				t.Fatal("image exposed on error")
 			}
 		})
+	}
+}
+
+func TestMachineImageAcceptsSignedURLAndRejectsBadAuth(t *testing.T) {
+	good := []byte("signed png bytes")
+	appID := "11111111-1111-1111-1111-111111111111"
+	credID := "22222222-2222-2222-2222-222222222222"
+	imgID := "33333333-3333-3333-3333-333333333333"
+	repo := &imageReadRepo{
+		wantApp: appID,
+		img: k.StoredImage{
+			MatchImage: k.MatchImage{MIMEType: "image/png", Index: 2},
+			SizeBytes:  int64(len(good)),
+			ObjectKey:  "key",
+			SHA256:     fmt.Sprintf("%x", sha256.Sum256(good)),
+		},
+	}
+	s := k.New(repo, &registryMemoryStorage{objects: map[string][]byte{"key": good}}, nil, 0)
+	s.PublicBaseURL = "https://hub.example.com"
+	s.ImageSigningKey = k.DeriveImageSigningKey("secret")
+	h := NewKnowledgeHandler(s)
+	r := chi.NewRouter()
+	r.Get("/api/v1/knowledge/images/{id}", h.MachineImage)
+
+	signed := s.FormatImageURL(k.Principal{ApplicationID: appID, CredentialID: credID}, "v1", imgID)
+	parsed, err := url.Parse(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Valid signed URL works without an Authorization header for external chat preview.
+	req := httptest.NewRequest(http.MethodGet, parsed.RequestURI(), nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), good) || w.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("signed fetch failed: code=%d header=%v", w.Code, w.Header())
+	}
+
+	// If Authorization header is present and invalid, never fall back to query signature.
+	badHeader := httptest.NewRequest(http.MethodGet, parsed.RequestURI(), nil)
+	badHeader.Header.Set("Authorization", "Bearer invalid")
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, badHeader)
+	if w2.Code != 401 {
+		t.Fatalf("expected 401 on bad Authorization header, got %d", w2.Code)
+	}
+
+	// Tampered signature is rejected with 401.
+	badSig := httptest.NewRequest(http.MethodGet, parsed.RequestURI()+"x", nil)
+	w3 := httptest.NewRecorder()
+	r.ServeHTTP(w3, badSig)
+	if w3.Code != 401 {
+		t.Fatalf("expected 401 on tampered sig, got %d", w3.Code)
 	}
 }

@@ -282,6 +282,7 @@ func (s *Service) retrieveWithTrace(ctx context.Context, p Principal, in SearchR
 	}
 	for i := range matches {
 		matches[i].Images = matchImages(matches[i], images[matches[i].VersionID])
+		s.decorateImageURLs(p, matches[i].VersionID, matches[i].Images)
 	}
 	return matches, info, nil
 }

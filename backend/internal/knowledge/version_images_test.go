@@ -12,10 +12,12 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"io"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/image/bmp"
@@ -247,5 +249,46 @@ func TestImageOccurrencesCappedWithoutModel(t *testing.T) {
 	p := Parse(context.Background(), "a.docx", doc)
 	if err := (&Service{}).resolveImages(context.Background(), &p); err != nil || len(p.images) != maxRecognizedImages || p.images[len(p.images)-1].index != maxRecognizedImages {
 		t.Fatal(len(p.images), err)
+	}
+}
+
+func TestFormatAndVerifySignedImageURL(t *testing.T) {
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	s := New(nil, nil, nil, 0)
+	s.PublicBaseURL = "https://hub.example.com/"
+	s.ImageSigningKey = DeriveImageSigningKey("test-signing-secret")
+	s.ImageURLTTL = 10 * time.Minute
+	s.now = func() time.Time { return now }
+
+	appID := "11111111-1111-1111-1111-111111111111"
+	credID := "22222222-2222-2222-2222-222222222222"
+	imgID := "33333333-3333-3333-3333-333333333333"
+	verID := "44444444-4444-4444-4444-444444444444"
+
+	userURL := s.FormatImageURL(Principal{UserID: "u1"}, verID, imgID)
+	if userURL != "https://hub.example.com/api/v1/knowledge/versions/"+verID+"/images/"+imgID {
+		t.Fatalf("unexpected user URL: %s", userURL)
+	}
+
+	raw := s.FormatImageURL(Principal{ApplicationID: appID, CredentialID: credID}, verID, imgID)
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host != "hub.example.com" || u.Path != "/api/v1/knowledge/images/"+imgID {
+		t.Fatalf("unexpected signed machine URL: %s (%v)", raw, err)
+	}
+	q := u.Query()
+	got, err := s.VerifyImageSignature(imgID, q.Get("app"), q.Get("cred"), q.Get("exp"), q.Get("sig"))
+	if err != nil || got.ApplicationID != appID || got.CredentialID != credID {
+		t.Fatalf("valid signature rejected: %+v, %v", got, err)
+	}
+
+	if _, err := s.VerifyImageSignature("other-image", q.Get("app"), q.Get("cred"), q.Get("exp"), q.Get("sig")); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("wrong image accepted: %v", err)
+	}
+	if _, err := s.VerifyImageSignature(imgID, q.Get("app"), q.Get("cred"), q.Get("exp"), q.Get("sig")+"x"); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("tampered sig accepted: %v", err)
+	}
+	now = now.Add(11 * time.Minute)
+	if _, err := s.VerifyImageSignature(imgID, q.Get("app"), q.Get("cred"), q.Get("exp"), q.Get("sig")); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expired sig accepted: %v", err)
 	}
 }

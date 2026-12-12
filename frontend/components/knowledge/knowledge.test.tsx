@@ -267,7 +267,10 @@ describe("knowledge pages", () => {
     fireEvent.click(thumb);
     expect(
       await screen.findByRole("link", { name: "新窗口打开原图" }),
-    ).toHaveAttribute("href", "/api/v1/knowledge/versions/v-1/images/img-1");
+    ).toHaveAttribute(
+      "href",
+      "http://localhost:8080/api/v1/knowledge/versions/v-1/images/img-1",
+    );
   });
 
   it("shows the evaluation attribution link only for knowledge base managers", async () => {

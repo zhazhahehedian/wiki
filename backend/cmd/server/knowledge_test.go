@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/zenith-wang/it-wiki/backend/internal/config"
+)
 
 func TestKnowledgeRejectsInvalidEmbeddingProviderBeforeDatabaseAccess(t *testing.T) {
 	t.Setenv("EMBEDDING_MODEL", "tongyi-embedding-vision-plus-2026-03-06")
@@ -11,12 +16,12 @@ func TestKnowledgeRejectsInvalidEmbeddingProviderBeforeDatabaseAccess(t *testing
 	t.Setenv("KNOWLEDGE_OPTIMIZER_API_KEY", "")
 	t.Setenv("KNOWLEDGE_OPTIMIZER_MODEL", "")
 	t.Setenv("EMBEDDING_PROVIDER", "unknown")
-	if _, _, err := buildKnowledge(nil, nil); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, nil); err == nil {
 		t.Fatal("unknown provider accepted")
 	}
 	t.Setenv("EMBEDDING_PROVIDER", "dashscope")
 	t.Setenv("EMBEDDING_DIM", "1536")
-	if _, _, err := buildKnowledge(nil, nil); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, nil); err == nil {
 		t.Fatal("unsupported dimension accepted")
 	}
 }
@@ -26,7 +31,7 @@ func TestKnowledgeRejectsPartialOptimizerConfiguration(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	t.Setenv("KNOWLEDGE_OPTIMIZER_MODEL", "fixture")
-	if _, _, err := buildKnowledge(nil, nil); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, nil); err == nil {
 		t.Fatal("partial optimizer config accepted")
 	}
 }
@@ -36,7 +41,7 @@ func TestKnowledgeRejectsPartialVisionConfiguration(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	t.Setenv("KNOWLEDGE_VISION_MODEL", "qwen3.7-plus")
-	if _, _, err := buildKnowledge(nil, nil); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, nil); err == nil {
 		t.Fatal("partial vision config accepted")
 	}
 }
@@ -48,9 +53,46 @@ func TestKnowledgeRejectsInvalidScoreConfiguration(t *testing.T) {
 	for _, value := range []string{"NaN", "Inf", "-0.1", "1.1", "invalid"} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("KNOWLEDGE_MIN_SCORE", value)
-			if _, _, e := buildKnowledge(nil, nil); e == nil {
+			if _, _, e := buildKnowledge(nil, nil, nil); e == nil {
 				t.Fatal("invalid threshold accepted")
 			}
 		})
+	}
+}
+
+func TestResolveKnowledgePublicBaseURLAndTTL(t *testing.T) {
+	got, err := resolveKnowledgePublicBaseURL("https://hub.example.com/", "http://localhost:8080/api/v1/auth/feishu/callback", "http://localhost:3000")
+	if err != nil || got != "https://hub.example.com" {
+		t.Fatalf("explicit base = %q, %v", got, err)
+	}
+	got, err = resolveKnowledgePublicBaseURL("", "https://hub.sn0w.icu/api/v1/auth/feishu/callback", "http://localhost:3000")
+	if err != nil || got != "https://hub.sn0w.icu" {
+		t.Fatalf("redirect fallback = %q, %v", got, err)
+	}
+	got, err = resolveKnowledgePublicBaseURL("", "", "https://hub.sn0w.icu/")
+	if err != nil || got != "https://hub.sn0w.icu" {
+		t.Fatalf("frontend origin fallback = %q, %v", got, err)
+	}
+	if _, err := resolveKnowledgePublicBaseURL("ftp://bad.example.com", "", ""); err == nil {
+		t.Fatal("invalid scheme accepted")
+	}
+	if _, err := resolveKnowledgePublicBaseURL("https://hub.example.com?x=1", "", ""); err == nil {
+		t.Fatal("query string accepted")
+	}
+	if d, err := parseKnowledgeImageURLTTL("30m"); err != nil || d != 30*time.Minute {
+		t.Fatalf("valid ttl = %v, %v", d, err)
+	}
+	if _, err := parseKnowledgeImageURLTTL("10s"); err == nil {
+		t.Fatal("too-short ttl accepted")
+	}
+	if _, err := parseKnowledgeImageURLTTL("48h"); err == nil {
+		t.Fatal("too-long ttl accepted")
+	}
+	t.Setenv("EMBEDDING_MODEL", "")
+	t.Setenv("EMBEDDING_BASE_URL", "")
+	t.Setenv("EMBEDDING_API_KEY", "")
+	t.Setenv("KNOWLEDGE_PUBLIC_BASE_URL", "not-a-url")
+	if _, _, err := buildKnowledge(nil, nil, &config.Config{}); err == nil {
+		t.Fatal("invalid KNOWLEDGE_PUBLIC_BASE_URL accepted")
 	}
 }

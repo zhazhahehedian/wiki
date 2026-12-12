@@ -170,7 +170,7 @@ func (h *KnowledgeHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, e := h.service.Repo.Preview(r.Context(), p, chi.URLParam(r, "id"))
+	out, e := h.service.Preview(r.Context(), p, chi.URLParam(r, "id"))
 	knowledgeResult(w, r, out, e)
 }
 func (h *KnowledgeHandler) Search(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +198,18 @@ func (h *KnowledgeHandler) machinePrincipal(r *http.Request) (k.Principal, error
 }
 func (h *KnowledgeHandler) MachineImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	p, err := h.machinePrincipal(r)
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	var (
+		p   k.Principal
+		err error
+	)
+	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		p, err = h.machinePrincipal(r)
+	} else if q := r.URL.Query(); q.Get("sig") != "" {
+		p, err = h.service.VerifyImageSignature(chi.URLParam(r, "id"), q.Get("app"), q.Get("cred"), q.Get("exp"), q.Get("sig"))
+	} else {
+		err = k.ErrUnauthenticated
+	}
 	if err != nil {
 		knowledgeError(w, r, err)
 		return
