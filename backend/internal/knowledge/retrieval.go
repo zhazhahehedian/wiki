@@ -161,19 +161,19 @@ func (s *Service) retrieveWithTrace(ctx context.Context, p Principal, in SearchR
 	candidateK := max(20, in.TopK*3)
 	for i, q := range queries {
 		c, cancel := context.WithTimeout(ctx, 8*time.Second)
-		vectors, err := s.embed.Embed(c, []string{q})
+		vector, err := s.queryVector(c, p, q, trace == nil)
 		cancel()
 		if ctx.Err() != nil {
 			return nil, info, ctx.Err()
 		}
-		if err != nil || len(vectors) != 1 || !validVector(vectors[0], s.embed.Dim()) {
+		if err != nil {
 			if i == 0 {
 				return nil, info, ErrUnavailable
 			}
 			info.Warnings = append(info.Warnings, "rewrite_embedding_unavailable")
 			continue
 		}
-		matches, err := s.Repo.Search(ctx, in.KBIDs, vectors[0], candidateK, s.minScore)
+		matches, err := s.Repo.Search(ctx, in.KBIDs, vector, candidateK, s.minScore)
 		if err != nil {
 			return unavailable()
 		}
@@ -183,10 +183,10 @@ func (s *Service) retrieveWithTrace(ctx context.Context, p Principal, in SearchR
 		if trace != nil {
 			candidates := trace.candidates(matches)
 			if i == 0 {
-				trace.originalVector = vectors[0]
+				trace.originalVector = vector
 				trace.OriginalVectorCandidates = candidates
 			} else {
-				trace.rewrittenVector = vectors[0]
+				trace.rewrittenVector = vector
 				trace.RewrittenVectorCandidates = candidates
 			}
 		}

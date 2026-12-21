@@ -16,12 +16,12 @@ func TestKnowledgeRejectsInvalidEmbeddingProviderBeforeDatabaseAccess(t *testing
 	t.Setenv("KNOWLEDGE_OPTIMIZER_API_KEY", "")
 	t.Setenv("KNOWLEDGE_OPTIMIZER_MODEL", "")
 	t.Setenv("EMBEDDING_PROVIDER", "unknown")
-	if _, _, err := buildKnowledge(nil, nil, nil); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, nil, knowledgeTraffic{}); err == nil {
 		t.Fatal("unknown provider accepted")
 	}
 	t.Setenv("EMBEDDING_PROVIDER", "dashscope")
 	t.Setenv("EMBEDDING_DIM", "1536")
-	if _, _, err := buildKnowledge(nil, nil, nil); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, nil, knowledgeTraffic{}); err == nil {
 		t.Fatal("unsupported dimension accepted")
 	}
 }
@@ -31,7 +31,7 @@ func TestKnowledgeRejectsPartialOptimizerConfiguration(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	t.Setenv("KNOWLEDGE_OPTIMIZER_MODEL", "fixture")
-	if _, _, err := buildKnowledge(nil, nil, nil); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, nil, knowledgeTraffic{}); err == nil {
 		t.Fatal("partial optimizer config accepted")
 	}
 }
@@ -41,7 +41,7 @@ func TestKnowledgeRejectsPartialVisionConfiguration(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	t.Setenv("KNOWLEDGE_VISION_MODEL", "qwen3.7-plus")
-	if _, _, err := buildKnowledge(nil, nil, nil); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, nil, knowledgeTraffic{}); err == nil {
 		t.Fatal("partial vision config accepted")
 	}
 }
@@ -53,7 +53,7 @@ func TestKnowledgeRejectsInvalidScoreConfiguration(t *testing.T) {
 	for _, value := range []string{"NaN", "Inf", "-0.1", "1.1", "invalid"} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("KNOWLEDGE_MIN_SCORE", value)
-			if _, _, e := buildKnowledge(nil, nil, nil); e == nil {
+			if _, _, e := buildKnowledge(nil, nil, nil, knowledgeTraffic{}); e == nil {
 				t.Fatal("invalid threshold accepted")
 			}
 		})
@@ -92,7 +92,7 @@ func TestResolveKnowledgePublicBaseURLAndTTL(t *testing.T) {
 	t.Setenv("EMBEDDING_BASE_URL", "")
 	t.Setenv("EMBEDDING_API_KEY", "")
 	t.Setenv("KNOWLEDGE_PUBLIC_BASE_URL", "not-a-url")
-	if _, _, err := buildKnowledge(nil, nil, &config.Config{}); err == nil {
+	if _, _, err := buildKnowledge(nil, nil, &config.Config{}, knowledgeTraffic{}); err == nil {
 		t.Fatal("invalid KNOWLEDGE_PUBLIC_BASE_URL accepted")
 	}
 }

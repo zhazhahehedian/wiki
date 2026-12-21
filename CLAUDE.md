@@ -26,7 +26,7 @@
 
 ## 3. 技术栈与命令
 
-- 后端：Go（版本见 [go.mod](backend/go.mod)）、Gin、pgx/sqlc、goose、River、PostgreSQL + pgvector、MinIO。
+- 后端：Go（版本见 [go.mod](backend/go.mod)）、Gin、pgx/sqlc、goose、River、PostgreSQL + pgvector、MinIO，可选 [Redis 共享配额与查询向量缓存](docs/knowledge-redis.md)。
 - 前端：Next.js 15、React 19、Tailwind v4、TanStack Query、Base UI/shadcn（base-nova）、Vitest。不引入 Eino、Zustand、Radix。
 - 公司内网发版（打离线包、服务器升级、回退）见 [deploy/company/README.md](deploy/company/README.md)。
 - 命令见 AGENTS.md 与 Makefile；迁移在 `backend/` 执行 `go run ./cmd/migrate up`。本地开发使用现有远程 PostgreSQL/MinIO，不依赖本地 Docker；[服务器部署](deploy/README.md)提供仅编排应用与 HTTPS 代理的 Compose 配置。

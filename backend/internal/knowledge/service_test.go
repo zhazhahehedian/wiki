@@ -111,16 +111,16 @@ func TestApplicationLimitsIndependentAndReleased(t *testing.T) {
 	a := Principal{ApplicationID: "a"}
 	releases := []func(){}
 	for i := 0; i < 4; i++ {
-		f, e := s.acquire(a)
+		f, e := s.acquire(t.Context(), a)
 		if e != nil {
 			t.Fatal(e)
 		}
 		releases = append(releases, f)
 	}
-	if _, e := s.acquire(a); !errors.Is(e, ErrLimited) {
+	if _, e := s.acquire(t.Context(), a); !errors.Is(e, ErrLimited) {
 		t.Fatal("concurrency not limited")
 	}
-	f, e := s.acquire(Principal{ApplicationID: "b"})
+	f, e := s.acquire(t.Context(), Principal{ApplicationID: "b"})
 	if e != nil {
 		t.Fatal("applications share quota")
 	}
@@ -129,14 +129,28 @@ func TestApplicationLimitsIndependentAndReleased(t *testing.T) {
 		f()
 	}
 	for i := 0; i < 56; i++ {
-		f, e = s.acquire(a)
+		f, e = s.acquire(t.Context(), a)
 		if e != nil {
 			t.Fatal(i, e)
 		}
 		f()
 	}
-	if _, e = s.acquire(a); !errors.Is(e, ErrLimited) {
+	if _, e = s.acquire(t.Context(), a); !errors.Is(e, ErrLimited) {
 		t.Fatal("minute quota not limited")
+	}
+}
+
+func TestOnlyMatchingApplicationUsesQuotaOverride(t *testing.T) {
+	s := New(nil, nil, nil, 0.5)
+	special := Quotas{Search: Quota{Concurrent: 16, PerMinute: 120}, Image: Quota{Concurrent: 40, PerMinute: 600}}
+	s.ApplicationQuotas = map[string]Quotas{"wms": special}
+	for _, p := range []Principal{{ApplicationID: "other"}, {UserID: "wms"}} {
+		if s.quotas(p) != DefaultQuotas() {
+			t.Fatal("quota override leaked")
+		}
+	}
+	if s.quotas(Principal{ApplicationID: "wms"}) != special {
+		t.Fatal("application override ignored")
 	}
 }
 

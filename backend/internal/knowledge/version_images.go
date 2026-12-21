@@ -228,7 +228,7 @@ var imageExtensions = map[string]string{
 // ReadImage holds the principal's quota until the caller finishes writing.
 // Recheck after object I/O so revocation or replacement during a slow GET wins.
 func (s *Service) ReadImage(ctx context.Context, p Principal, versionID, id string, write func(mime, filename string, data []byte)) error {
-	release, err := s.acquireImage(p)
+	release, err := s.Limiter.Acquire(ctx, "image:"+principalKey(p), s.quotas(p).Image)
 	if err != nil {
 		return err
 	}

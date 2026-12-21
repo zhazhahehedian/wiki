@@ -13,7 +13,6 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -37,20 +36,24 @@ type Service struct {
 	ImageURLTTL time.Duration
 	now         func() time.Time
 	Repo        Repository
-	storage  ports.ObjectStorage
-	embed    ports.Embedder
-	minScore float32
-	mu       sync.Mutex
-	limits   map[string]*limit
-}
-type limit struct {
-	window           time.Time
-	requests, active int
+	storage     ports.ObjectStorage
+	embed       ports.Embedder
+	minScore    float32
+
+	Limiter           Limiter
+	Quotas            Quotas
+	ApplicationQuotas map[string]Quotas
+	QueryCache        QueryCache
 }
 
 func New(r Repository, s ports.ObjectStorage, e ports.Embedder, min float32) *Service {
-	return &Service{Repo: r, storage: s, embed: e, minScore: min, limits: map[string]*limit{}}
+	return &Service{
+		Repo: r, storage: s, embed: e, minScore: min,
+		Limiter: &localLimiter{limits: make(map[string]*limit)},
+		Quotas:  DefaultQuotas(),
+	}
 }
+
 func (s *Service) SaveKB(ctx context.Context, p Principal, id string, in KB) (KB, error) {
 	if s.Directory != nil {
 		if p.UserID == "" {
@@ -255,43 +258,6 @@ func ValidateSearch(in *SearchRequest) error {
 	}
 	return nil
 }
-func (s *Service) acquire(p Principal) (func(), error) {
-	return s.acquireLimit(limitKey(p), 4, 60)
-}
-func (s *Service) acquireImage(p Principal) (func(), error) {
-	return s.acquireLimit("img:"+limitKey(p), 20, 300)
-}
-func limitKey(p Principal) string {
-	if p.ApplicationID != "" {
-		return p.ApplicationID
-	}
-	return "user:" + p.UserID
-}
-func (s *Service) acquireLimit(key string, maxActive, maxRequests int) (func(), error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for id, l := range s.limits {
-		if l.active == 0 && now.Sub(l.window) > 2*time.Minute {
-			delete(s.limits, id)
-		}
-	}
-	l := s.limits[key]
-	if l == nil {
-		l = &limit{window: now}
-		s.limits[key] = l
-	}
-	if now.Sub(l.window) >= time.Minute {
-		l.requests = 0
-		l.window = now
-	}
-	if l.active >= maxActive || l.requests >= maxRequests {
-		return nil, ErrLimited
-	}
-	l.active++
-	l.requests++
-	return func() { s.mu.Lock(); l.active--; s.mu.Unlock() }, nil
-}
 func (s *Service) Preview(ctx context.Context, p Principal, id string) (Version, error) {
 	v, err := s.Repo.Preview(ctx, p, id)
 	if err != nil {
@@ -316,7 +282,7 @@ func (s *Service) search(ctx context.Context, p Principal, in SearchRequest, tra
 		return nil, info, ErrInvalid
 	}
 	if trace == nil || !trace.background {
-		release, e := s.acquire(p)
+		release, e := s.acquire(ctx, p)
 		if e != nil {
 			return nil, info, e
 		}

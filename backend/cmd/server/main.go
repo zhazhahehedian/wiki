@@ -50,6 +50,14 @@ func run() error {
 	bootCtx, bootCancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer bootCancel()
 
+	traffic, err := loadKnowledgeTraffic(bootCtx)
+	if err != nil {
+		return err
+	}
+	if traffic.store != nil {
+		defer traffic.store.Close()
+	}
+
 	if err := runGooseMigrations(bootCtx, cfg.DatabaseURL, cfg.DatabaseProxyURL); err != nil {
 		return fmt.Errorf("goose migrations: %w", err)
 	}
@@ -131,7 +139,7 @@ func run() error {
 		registryService.WithDirectory(directoryService)
 		directoryHandler = httpx.NewDirectoryHandler(directoryService)
 	}
-	knowledgeHandler, knowledgeWorker, err := buildKnowledge(pool, mc, cfg)
+	knowledgeHandler, knowledgeWorker, err := buildKnowledge(pool, mc, cfg, traffic)
 	if err != nil {
 		return err
 	}

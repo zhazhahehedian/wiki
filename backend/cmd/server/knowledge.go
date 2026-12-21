@@ -59,7 +59,7 @@ func parseKnowledgeImageURLTTL(raw string) (time.Duration, error) {
 // buildKnowledge validates all knowledge configuration. Without platform
 // embedding configuration the knowledge service is not wired at all and both
 // returned values are nil.
-func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage, cfg *config.Config) (*httpx.KnowledgeHandler, *river.Client[pgx.Tx], error) {
+func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage, cfg *config.Config, traffic knowledgeTraffic) (*httpx.KnowledgeHandler, *river.Client[pgx.Tx], error) {
 	model, base, key := os.Getenv("EMBEDDING_MODEL"), os.Getenv("EMBEDDING_BASE_URL"), os.Getenv("EMBEDDING_API_KEY")
 	configured := model != "" || base != "" || key != ""
 	dim := 0
@@ -146,6 +146,7 @@ func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage, cfg *config
 		return e
 	})
 	s := knowledge.New(r, storage, embedding, min)
+	traffic.configure(s)
 	s.Optimizer = optimizer
 	s.OptimizerModel = optModel
 	s.Vision = vision

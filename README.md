@@ -34,7 +34,7 @@ cd backend
 go run ./cmd/server
 ```
 
-启动会运行 goose 与 River schema 迁移，并确保 MinIO bucket 存在。请指向专用开发库；历史迁移仍需要 pgvector 和 `EMBEDDING_DIM`，表退役在后续独立迁移中处理。启动不依赖 LLM、Embedding、tokenizer 或旧 KB 同步 worker，也不依赖 Redis/MySQL；模型只在用户主动发送对话时调用。
+启动会运行 goose 与 River schema 迁移，并确保 MinIO bucket 存在。请指向专用开发库；历史迁移仍需要 pgvector 和 `EMBEDDING_DIM`，表退役在后续独立迁移中处理。未配置 `KNOWLEDGE_REDIS_URL` 时，单实例使用本地配额。多副本部署知识服务时，所有后端应接入同一个 Redis，共享限流并缓存查询向量，详见 [Redis 配置与验收](docs/knowledge-redis.md)。
 
 数据库可选 `DATABASE_PROXY_URL=socks5://127.0.0.1:7897`；对象存储及飞书使用标准 `HTTP_PROXY`/`HTTPS_PROXY`，本地地址应包含在 `NO_PROXY`。仅在当前网络确实需要时配置代理。公网模型地址只允许 HTTPS；私网、HTTP 或需要代理的模型服务须由运维在 `PLAYGROUND_TRUSTED_ORIGINS` 中逐个登记完整 origin（如 `https://tokenhub.robosense.cn`，不包含 `/v1`）。
 
@@ -81,6 +81,6 @@ standalone 构建在 Linux/WSL 验证；Windows 可能在最终 symlink-copy 阶
 
 ## 结构
 
-- `backend/`：Go/Gin、pgx/sqlc、goose、River、PostgreSQL + pgvector、MinIO；`internal/knowledge` 为知识服务。遗留 KB/RAG/聊天代码已删除（历史表保留），需参考时见 git 提交 `c18e34e`。
+- `backend/`：Go/Gin、pgx/sqlc、goose、River、PostgreSQL + pgvector、MinIO、Redis（可选）；`internal/knowledge` 为知识服务。遗留 KB/RAG/聊天代码已删除（历史表保留），需参考时见 git 提交 `c18e34e`。
 - `frontend/`：Next.js 15、React 19、Tailwind v4、Base UI/shadcn。
 - `docs/`：产品设计、实施计划、验证记录与发布说明（`docs/releases/`）。
