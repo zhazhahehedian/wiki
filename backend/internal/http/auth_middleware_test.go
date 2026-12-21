@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	authstore "github.com/zenith-wang/it-wiki/backend/internal/auth"
 	"github.com/zenith-wang/it-wiki/backend/internal/domain"
 )
@@ -27,14 +28,14 @@ func TestAuthMiddlewareRejectsMissingAndExpiredSessions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newTestAuthHandler(t, &fakeAuthFlow{}, &fakeSessionStore{getErr: tt.storeErr}, fakeUserResolver{})
-			next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("protected handler called") })
+			next := func(*gin.Context) { t.Fatal("protected handler called") }
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/kbs", nil)
 			if tt.cookie != "" {
 				req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: tt.cookie})
 			}
 			rec := httptest.NewRecorder()
 
-			h.Middleware(next).ServeHTTP(rec, req)
+			testHandler(h.Middleware, next).ServeHTTP(rec, req)
 
 			if rec.Code != http.StatusUnauthorized {
 				t.Fatalf("status = %d, want 401", rec.Code)
@@ -55,18 +56,19 @@ func TestAuthMiddlewareRejectsMissingAndExpiredSessions(t *testing.T) {
 func TestAuthMiddlewareStoresCurrentUserAndUserID(t *testing.T) {
 	user := domain.User{ID: "user-1", DisplayName: "Ada"}
 	h := newTestAuthHandler(t, &fakeAuthFlow{}, &fakeSessionStore{session: domain.Session{UserID: user.ID}}, fakeUserResolver{user: user})
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	next := func(c *gin.Context) {
+		r := c.Request
 		gotUser, ok := CurrentUserFromContext(r.Context())
 		if !ok || gotUser.ID != user.ID || UserIDFromContext(r.Context()) != user.ID {
 			t.Fatalf("context user/id = %#v %q", gotUser, UserIDFromContext(r.Context()))
 		}
-		w.WriteHeader(http.StatusNoContent)
-	})
+		c.Status(http.StatusNoContent)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/kbs", nil)
 	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: "valid"})
 	rec := httptest.NewRecorder()
 
-	h.Middleware(next).ServeHTTP(rec, req)
+	testHandler(h.Middleware, next).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d", rec.Code)
@@ -77,7 +79,7 @@ func TestAuthMiddlewareEnforcesOriginAndSessionBoundCSRFForUnsafeMethods(t *test
 	csrf := "session-csrf"
 	hash := sha256.Sum256([]byte(csrf))
 	h := newTestAuthHandler(t, &fakeAuthFlow{}, &fakeSessionStore{session: domain.Session{UserID: "user-1", CSRFTokenHash: hash[:]}}, fakeUserResolver{user: domain.User{ID: "user-1"}})
-	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	next := func(c *gin.Context) { c.Status(http.StatusNoContent) }
 
 	tests := []struct {
 		name   string
@@ -100,7 +102,7 @@ func TestAuthMiddlewareEnforcesOriginAndSessionBoundCSRFForUnsafeMethods(t *test
 			req.Header.Set(CSRFHeaderName, tt.csrf)
 			rec := httptest.NewRecorder()
 
-			h.Middleware(next).ServeHTTP(rec, req)
+			testHandler(h.Middleware, next).ServeHTTP(rec, req)
 
 			if rec.Code != tt.want {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.want)

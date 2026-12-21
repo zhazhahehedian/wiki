@@ -5,14 +5,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 )
 
-// 前端切换会话模式走 PATCH /api/v1/conversations/{id}，浏览器跨域预检要求
-// Access-Control-Allow-Methods 包含 PATCH，否则 fetch 直接报 Failed to fetch。
 func TestCORSPreflightAllowsPatch(t *testing.T) {
-	handler := CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := testHandler(CORS("http://localhost:3000"), func(c *gin.Context) {
 		t.Fatal("preflight 请求不应到达下游 handler")
-	}), "http://localhost:3000")
+	})
 
 	req := httptest.NewRequest(http.MethodOptions, "/api/v1/conversations/abc", nil)
 	req.Header.Set("Origin", "http://localhost:3000")
@@ -32,9 +32,9 @@ func TestCORSPreflightAllowsPatch(t *testing.T) {
 }
 
 func TestCORSCredentialsAndExactOrigin(t *testing.T) {
-	handler := CORS(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}), "https://app.example.test")
+	handler := testHandler(CORS("https://app.example.test"), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
 
 	allowed := httptest.NewRequest(http.MethodOptions, "/api/v1/kbs", nil)
 	allowed.Header.Set("Origin", "https://app.example.test")

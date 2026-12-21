@@ -5,11 +5,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestCORSAllowsModelConfigurationPut(t *testing.T) {
 	called := false
-	handler := CORS(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }), "http://localhost:3000")
+	handler := testHandler(CORS("http://localhost:3000"), func(*gin.Context) { called = true })
 	request := httptest.NewRequest(http.MethodOptions, "/api/v1/playground/connection", nil)
 	request.Header.Set("Origin", "http://localhost:3000")
 	request.Header.Set("Access-Control-Request-Method", "PUT")

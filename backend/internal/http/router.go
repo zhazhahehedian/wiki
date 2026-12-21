@@ -1,14 +1,13 @@
 package http
 
 import (
-	"encoding/json"
+	"context"
 	"mime"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gin-gonic/gin"
 )
 
 type Handlers struct {
@@ -38,153 +37,162 @@ func newRouter(h Handlers) http.Handler {
 		panic("http router requires an auth handler")
 	}
 
-	r := chi.NewRouter()
-	r.Use(RequestID)
-	r.Use(middleware.RealIP)
-	r.Use(SanitizedAccessLogger)
-	r.Use(middleware.Recoverer)
-	r.Use(func(next http.Handler) http.Handler {
-		return CORS(next, h.Auth.FrontendOrigin())
+	r := gin.New()
+	r.RedirectTrailingSlash = false
+	r.HandleMethodNotAllowed = true
+	// Keep encoded separators within a single parameter, as in the original API.
+	r.UseRawPath = true
+	r.UnescapePathValues = false
+	if err := r.SetTrustedProxies(nil); err != nil {
+		panic(err)
+	}
+	r.Use(RequestID, SanitizedAccessLogger, recoverRequest, CORS(h.Auth.FrontendOrigin()))
+	r.NoRoute(func(c *gin.Context) { http.NotFound(c.Writer, c.Request) })
+	r.NoMethod(func(c *gin.Context) {
+		// Preserve one Allow header per method and an empty 405 body.
+		header := c.Writer.Header()
+		header["Allow"] = strings.Split(header.Get("Allow"), ", ")
+		c.Writer.WriteHeaderNow()
 	})
 
-	r.Get("/healthz", healthz)
-	r.Get("/api/healthz", healthz)
+	r.GET("/healthz", healthz)
+	r.GET("/api/healthz", healthz)
 
-	r.Route("/api/v1", func(r chi.Router) {
-		// Model streams are bounded by playground.StreamTimeout inside the
-		// service; every other API route keeps the default request timeout.
-		r.Group(func(r chi.Router) {
-			r.Use(h.Auth.Middleware)
-			if h.Playground != nil {
-				r.Post("/playground/chat/stream", h.Playground.Stream)
-			}
-			if h.SkillBuilder != nil {
-				r.Post("/skill-builder/turn", h.SkillBuilder.Turn)
-			}
-		})
-		r = r.With(requestTimeout)
+	// Model streams are bounded by playground.StreamTimeout in the service.
+	streams := r.Group("/api/v1", h.Auth.Middleware)
+	if h.Playground != nil {
+		streams.POST("/playground/chat/stream", h.Playground.Stream)
+	}
+	if h.SkillBuilder != nil {
+		streams.POST("/skill-builder/turn", h.SkillBuilder.Turn)
+	}
 
-		if h.Publishing != nil && h.Registry != nil {
-			r.Route("/open/capabilities", func(r chi.Router) {
-				read := r.With(h.Publishing.Require("capabilities:read"))
-				write := r.With(h.Publishing.Require("capabilities:write"))
-				submit := r.With(h.Publishing.Require("capabilities:submit"))
-				if h.Directory != nil {
-					read = read.With(h.Directory.Membership)
-					write = write.With(h.Directory.Membership)
-					submit = submit.With(h.Directory.Membership)
-				}
-				read.Get("/", h.Registry.List)
-				read.Get("/{slug}", h.Registry.Get)
-				read.Get("/{slug}/versions/{versionID}/bundle", h.Registry.Download)
-				write.Post("/", h.Registry.Save)
-				write.Put("/{slug}", h.Registry.Save)
-				write.Post("/{slug}/new-draft", h.Registry.Action("new-draft"))
-				submit.Post("/{slug}/submit", h.Registry.Action("submit"))
-			})
-		}
+	api := r.Group("/api/v1", requestTimeout)
+	api.GET("/auth/feishu/start", h.Auth.Start)
+	api.GET("/auth/feishu/callback", h.Auth.Callback)
+	if h.Knowledge != nil {
+		api.POST("/knowledge/search", h.Knowledge.MachineSearch)
+		api.GET("/knowledge/images/:id", h.Knowledge.MachineImage)
+	}
+	if h.Publishing != nil && h.Registry != nil {
+		registerOpenRoutes(api, h)
+	}
 
-		if h.Knowledge != nil {
-			r.Post("/knowledge/search", h.Knowledge.MachineSearch)
-			r.Get("/knowledge/images/{id}", h.Knowledge.MachineImage)
-		}
-		r.Route("/auth/feishu", func(r chi.Router) {
-			r.Get("/start", h.Auth.Start)
-			r.Get("/callback", h.Auth.Callback)
-		})
-
-		r.Group(func(r chi.Router) {
-			r.Use(h.Auth.Middleware)
-			r.Get("/auth/me", h.Auth.Me)
-			if h.Directory != nil {
-				r.Get("/directory/departments", h.Directory.Departments)
-				r.Get("/directory/users", h.Directory.Users)
-			}
-			if h.Publishing != nil {
-				r.Get("/publishing/credentials", h.Publishing.Credentials)
-				r.Post("/publishing/credentials", h.Publishing.Credentials)
-				r.Delete("/publishing/credentials/{id}", h.Publishing.Credentials)
-			}
-			r.Post("/auth/logout", h.Auth.Logout)
-			if h.Knowledge != nil {
-				r := r
-				if h.Directory != nil {
-					r = r.With(h.Directory.Membership)
-				}
-				r.Get("/knowledge/bases", h.Knowledge.Bases)
-				r.Post("/knowledge/bases", h.Knowledge.Bases)
-				r.Put("/knowledge/bases/{id}", h.Knowledge.Bases)
-				r.Delete("/knowledge/bases/{id}", h.Knowledge.DeleteBase)
-				r.Get("/knowledge/bases/{id}/documents", h.Knowledge.Documents)
-				r.Post("/knowledge/bases/{id}/documents", h.Knowledge.Upload)
-				r.Post("/knowledge/bases/{id}/documents/{documentID}/versions", h.Knowledge.Upload)
-				r.Delete("/knowledge/documents/{id}", h.Knowledge.DeleteDocument)
-				r.Post("/knowledge/documents/{id}/retry", h.Knowledge.Retry)
-				r.Get("/knowledge/versions/{id}", h.Knowledge.Preview)
-				r.Get("/knowledge/versions/{versionID}/images/{id}", h.Knowledge.VersionImage)
-				r.Get("/knowledge/bases/{id}/eval-suites", h.Knowledge.EvalSuites)
-				r.Post("/knowledge/bases/{id}/eval-suites", h.Knowledge.EvalSuites)
-				r.Get("/knowledge/eval-suites/{suiteID}", h.Knowledge.EvalSuite)
-				r.Put("/knowledge/eval-suites/{suiteID}", h.Knowledge.EvalSuite)
-				r.Delete("/knowledge/eval-suites/{suiteID}", h.Knowledge.EvalSuite)
-				r.Get("/knowledge/eval-suites/{suiteID}/runs", h.Knowledge.EvalRuns)
-				r.Post("/knowledge/eval-suites/{suiteID}/runs", h.Knowledge.EvalRuns)
-				r.Get("/knowledge/eval-runs/{runID}", h.Knowledge.EvalRun)
-				r.Post("/knowledge/bases/{id}/eval-trace", h.Knowledge.EvalTrace)
-				r.Post("/knowledge/test-search", h.Knowledge.Search)
-				r.Get("/knowledge/applications", h.Knowledge.Applications)
-				r.Get("/knowledge/audit", h.Knowledge.Audit)
-				r.Post("/knowledge/applications", h.Knowledge.Applications)
-				r.Put("/knowledge/applications/{id}", h.Knowledge.Applications)
-				r.Post("/knowledge/applications/{id}/credentials", h.Knowledge.Rotate)
-				r.Delete("/knowledge/applications/{id}/credentials", h.Knowledge.Revoke)
-			}
-			if h.Playground != nil {
-				r.Get("/playground/connection", h.Playground.Get)
-				r.Put("/playground/connection", h.Playground.Save)
-				r.Delete("/playground/connection", h.Playground.Delete)
-				r.Post("/playground/models", h.Playground.Models)
-			}
-
-			if h.Registry != nil {
-				r := r
-				if h.Directory != nil {
-					r = r.With(h.Directory.Membership)
-				}
-				r.Get("/catalog", h.Registry.Catalog)
-				r.Get("/catalog/{slug}", h.Registry.Published)
-				r.Get("/catalog/{slug}/template", h.Registry.SkillTemplate)
-				r.Get("/governance/me", h.Registry.Identity)
-				r.Get("/governance/reviews", h.Registry.Reviews)
-				r.Get("/governance/reviewers", h.Registry.Reviewers)
-				r.Get("/governance/audit", h.Registry.Audit)
-				r.Get("/governance/profiles", h.Registry.Profiles)
-				r.Put("/governance/profiles/{openID}/department", h.Registry.SetDepartment)
-				r.Put("/governance/profiles/{openID}/reviewer", h.Registry.SetReviewer)
-				for _, action := range []string{"submit", "approve", "reject", "offline", "new-draft", "force-publish", "visibility"} {
-					r.Post("/capabilities/{slug}/"+action, h.Registry.Action(action))
-				}
-				r.Get("/capabilities/{slug}/versions/{versionID}/files", h.Registry.Files)
-				r.Get("/capabilities/{slug}/downloads", h.Registry.Downloaders)
-				r.Get("/capabilities", h.Registry.List)
-				r.Post("/capabilities", h.Registry.Save)
-				r.Get("/capabilities/{slug}", h.Registry.Get)
-				r.Put("/capabilities/{slug}", h.Registry.Save)
-				r.Get("/capabilities/{slug}/versions/{versionID}/bundle", h.Registry.Download)
-				r.Post("/bundle-uploads", h.Registry.CreateUpload)
-				r.Get("/bundle-uploads/{uploadID}", h.Registry.Upload)
-				r.Put("/bundle-uploads/{uploadID}/parts/{part}", h.Registry.UploadPart)
-				r.Post("/bundle-uploads/{uploadID}/complete", h.Registry.CompleteUpload)
-				r.Delete("/bundle-uploads/{uploadID}", h.Registry.CancelUpload)
-			}
-
-			if h.SkillBuilder != nil {
-				r.Post("/skill-builder/drafts", h.SkillBuilder.Save)
-			}
-		})
-	})
-
+	session := api.Group("", h.Auth.Middleware)
+	session.GET("/auth/me", h.Auth.Me)
+	session.POST("/auth/logout", h.Auth.Logout)
+	if h.Directory != nil {
+		session.GET("/directory/departments", h.Directory.Departments)
+		session.GET("/directory/users", h.Directory.Users)
+	}
+	if h.Publishing != nil {
+		session.GET("/publishing/credentials", h.Publishing.Credentials)
+		session.POST("/publishing/credentials", h.Publishing.Credentials)
+		session.DELETE("/publishing/credentials/:id", h.Publishing.Credentials)
+	}
+	if h.Playground != nil {
+		session.GET("/playground/connection", h.Playground.Get)
+		session.PUT("/playground/connection", h.Playground.Save)
+		session.DELETE("/playground/connection", h.Playground.Delete)
+		session.POST("/playground/models", h.Playground.Models)
+	}
+	if h.SkillBuilder != nil {
+		session.POST("/skill-builder/drafts", h.SkillBuilder.Save)
+	}
+	if h.Knowledge != nil {
+		registerKnowledgeRoutes(withMembership(session, h.Directory).Group("/knowledge"), h.Knowledge)
+	}
+	if h.Registry != nil {
+		registerRegistryRoutes(session, h)
+	}
 	return r
+}
+
+// Refresh membership only for operations that consume directory permissions.
+func withMembership(group *gin.RouterGroup, directory *DirectoryHandler) *gin.RouterGroup {
+	if directory == nil {
+		return group
+	}
+	return group.Group("", directory.Membership)
+}
+
+func registerOpenRoutes(api *gin.RouterGroup, h Handlers) {
+	scoped := func(scope string) *gin.RouterGroup {
+		group := api.Group("/open/capabilities", h.Publishing.Require(scope))
+		return withMembership(group, h.Directory)
+	}
+	read := scoped("capabilities:read")
+	write := scoped("capabilities:write")
+	submit := scoped("capabilities:submit")
+	// Both forms of the collection URL are used by existing clients.
+	for _, path := range []string{"", "/"} {
+		read.GET(path, h.Registry.List)
+		write.POST(path, h.Registry.Save)
+	}
+	read.GET("/:slug", h.Registry.Get)
+	read.GET("/:slug/versions/:versionID/bundle", h.Registry.Download)
+	write.PUT("/:slug", h.Registry.Save)
+	write.POST("/:slug/new-draft", h.Registry.Action("new-draft"))
+	submit.POST("/:slug/submit", h.Registry.Action("submit"))
+}
+
+func registerKnowledgeRoutes(r *gin.RouterGroup, h *KnowledgeHandler) {
+	r.GET("/bases", h.Bases)
+	r.POST("/bases", h.Bases)
+	r.PUT("/bases/:id", h.Bases)
+	r.DELETE("/bases/:id", h.DeleteBase)
+	r.GET("/bases/:id/documents", h.Documents)
+	r.POST("/bases/:id/documents", h.Upload)
+	r.POST("/bases/:id/documents/:documentID/versions", h.Upload)
+	r.DELETE("/documents/:id", h.DeleteDocument)
+	r.POST("/documents/:id/retry", h.Retry)
+	r.GET("/versions/:versionID", h.Preview)
+	r.GET("/versions/:versionID/images/:id", h.VersionImage)
+	r.GET("/bases/:id/eval-suites", h.EvalSuites)
+	r.POST("/bases/:id/eval-suites", h.EvalSuites)
+	r.GET("/eval-suites/:suiteID", h.EvalSuite)
+	r.PUT("/eval-suites/:suiteID", h.EvalSuite)
+	r.DELETE("/eval-suites/:suiteID", h.EvalSuite)
+	r.GET("/eval-suites/:suiteID/runs", h.EvalRuns)
+	r.POST("/eval-suites/:suiteID/runs", h.EvalRuns)
+	r.GET("/eval-runs/:runID", h.EvalRun)
+	r.POST("/bases/:id/eval-trace", h.EvalTrace)
+	r.POST("/test-search", h.Search)
+	r.GET("/applications", h.Applications)
+	r.GET("/audit", h.Audit)
+	r.POST("/applications", h.Applications)
+	r.PUT("/applications/:id", h.Applications)
+	r.POST("/applications/:id/credentials", h.Rotate)
+	r.DELETE("/applications/:id/credentials", h.Revoke)
+}
+
+func registerRegistryRoutes(session *gin.RouterGroup, h Handlers) {
+	members := withMembership(session, h.Directory)
+	members.GET("/catalog", h.Registry.Catalog)
+	members.GET("/catalog/:slug", h.Registry.Published)
+	members.GET("/catalog/:slug/template", h.Registry.SkillTemplate)
+	members.GET("/governance/me", h.Registry.Identity)
+	session.GET("/governance/reviews", h.Registry.Reviews)
+	session.GET("/governance/reviewers", h.Registry.Reviewers)
+	session.GET("/governance/audit", h.Registry.Audit)
+	session.GET("/governance/profiles", h.Registry.Profiles)
+	session.PUT("/governance/profiles/:openID/department", h.Registry.SetDepartment)
+	session.PUT("/governance/profiles/:openID/reviewer", h.Registry.SetReviewer)
+	for _, action := range []string{"submit", "approve", "reject", "offline", "new-draft", "force-publish", "visibility"} {
+		members.POST("/capabilities/:slug/"+action, h.Registry.Action(action))
+	}
+	members.GET("/capabilities/:slug/versions/:versionID/files", h.Registry.Files)
+	members.GET("/capabilities/:slug/downloads", h.Registry.Downloaders)
+	members.GET("/capabilities", h.Registry.List)
+	members.POST("/capabilities", h.Registry.Save)
+	members.GET("/capabilities/:slug", h.Registry.Get)
+	members.PUT("/capabilities/:slug", h.Registry.Save)
+	members.GET("/capabilities/:slug/versions/:versionID/bundle", h.Registry.Download)
+	session.POST("/bundle-uploads", h.Registry.CreateUpload)
+	session.GET("/bundle-uploads/:uploadID", h.Registry.Upload)
+	session.PUT("/bundle-uploads/:uploadID/parts/:part", h.Registry.UploadPart)
+	session.POST("/bundle-uploads/:uploadID/complete", h.Registry.CompleteUpload)
+	session.DELETE("/bundle-uploads/:uploadID", h.Registry.CancelUpload)
 }
 
 // TransferTimeout covers single-request uploads (at most 100 MiB) and the
@@ -195,20 +203,22 @@ const TransferTimeout = 3 * time.Minute
 // DownloadTimeout lets a 500 MiB package download finish on a slow office link.
 const DownloadTimeout = 15 * time.Minute
 
-func requestTimeout(next http.Handler) http.Handler {
-	normal := middleware.Timeout(time.Minute)(next)
-	transfer := middleware.Timeout(TransferTimeout)(next)
-	download := middleware.Timeout(DownloadTimeout)(next)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/bundle"):
-			download.ServeHTTP(w, r)
-		case isTransfer(r):
-			transfer.ServeHTTP(w, r)
-		default:
-			normal.ServeHTTP(w, r)
-		}
-	})
+func requestTimeout(c *gin.Context) {
+	r := c.Request
+	timeout := time.Minute
+	switch {
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/bundle"):
+		timeout = DownloadTimeout
+	case isTransfer(r):
+		timeout = TransferTimeout
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	c.Request = r.WithContext(ctx)
+	c.Next()
+	if ctx.Err() == context.DeadlineExceeded && !c.Writer.Written() {
+		c.Status(http.StatusGatewayTimeout)
+	}
 }
 
 func isTransfer(r *http.Request) bool {
@@ -223,10 +233,8 @@ func isMultipart(r *http.Request) bool {
 	return media == "multipart/form-data"
 }
 
-func healthz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+func healthz(c *gin.Context) {
+	WriteJSON(c.Writer, http.StatusOK, gin.H{
 		"status": "ok",
 		"time":   time.Now().UTC().Format(time.RFC3339),
 	})

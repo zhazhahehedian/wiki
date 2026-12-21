@@ -3,15 +3,14 @@ package http
 import (
 	"net/http"
 	"strings"
+
+	"github.com/gin-gonic/gin"
 )
 
-func CORS(next http.Handler, configuredOrigins ...string) http.Handler {
-	allowedOrigin := ""
-	if len(configuredOrigins) > 0 {
-		allowedOrigin = strings.TrimRight(configuredOrigins[0], "/")
-	}
-
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func CORS(origin string) gin.HandlerFunc {
+	allowedOrigin := strings.TrimRight(origin, "/")
+	return func(c *gin.Context) {
+		w, r := c.Writer, c.Request
 		origin := r.Header.Get("Origin")
 		w.Header().Add("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
@@ -20,6 +19,8 @@ func CORS(next http.Handler, configuredOrigins ...string) http.Handler {
 
 		if origin != "" {
 			if allowedOrigin == "" || origin != allowedOrigin {
+				c.Abort()
+				w.Header().Del("Allow")
 				WriteError(w, r, NewAPIError(http.StatusForbidden, CodeCSRFRejected, "origin is not allowed"))
 				return
 			}
@@ -27,9 +28,11 @@ func CORS(next http.Handler, configuredOrigins ...string) http.Handler {
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
+			// Gin has already populated Allow for a method mismatch.
+			w.Header().Del("Allow")
+			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
-		next.ServeHTTP(w, r)
-	})
+		c.Next()
+	}
 }

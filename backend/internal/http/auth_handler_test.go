@@ -76,7 +76,7 @@ func TestAuthStartRedirectsToFeishuWithServerState(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/start?redirect=https://evil.test", nil)
 	rec := httptest.NewRecorder()
 
-	h.Start(rec, req)
+	NewPlatformRouter(h).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusFound {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
@@ -110,7 +110,7 @@ func TestAuthCallbackSetsBoundedCookiesAndUsesConfiguredRedirect(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: OAuthStateCookieName, Value: "s"})
 	rec := httptest.NewRecorder()
 
-	h.Callback(rec, req)
+	NewPlatformRouter(h).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://app.example.test/auth/callback" {
 		t.Fatalf("status/location = %d %q", rec.Code, rec.Header().Get("Location"))
@@ -157,7 +157,7 @@ func TestAuthMeReturnsContextUser(t *testing.T) {
 	req = req.WithContext(WithCurrentUser(req.Context(), user))
 	rec := httptest.NewRecorder()
 
-	h.Me(rec, req)
+	testHandler(h.Me).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -175,7 +175,7 @@ func TestAuthLogoutRevokesSessionAndClearsCookies(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: "opaque-session"})
 	rec := httptest.NewRecorder()
 
-	h.Logout(rec, req)
+	testHandler(h.Logout).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNoContent || sessions.revoked != "opaque-session" {
 		t.Fatalf("status/revoked = %d %q", rec.Code, sessions.revoked)
@@ -191,7 +191,7 @@ func TestAuthStartBindsStateToHttpOnlyCookie(t *testing.T) {
 	h := newTestAuthHandler(t, &fakeAuthFlow{state: "opaque-state"}, &fakeSessionStore{}, fakeUserResolver{})
 	rec := httptest.NewRecorder()
 
-	h.Start(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/start", nil))
+	NewPlatformRouter(h).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/start", nil))
 
 	cookie := findCookie(rec.Result().Cookies(), OAuthStateCookieName)
 	if cookie == nil || cookie.Value != "opaque-state" || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode {
@@ -219,7 +219,7 @@ func TestAuthCallbackRejectsMissingOrMismatchedStateCookieBeforeExchange(t *test
 			}
 			rec := httptest.NewRecorder()
 
-			h.Callback(rec, req)
+			NewPlatformRouter(h).ServeHTTP(rec, req)
 
 			if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://app.example.test/login?error=oauth_state_invalid" || flow.completeCalls != 0 {
 				t.Fatalf("status/calls = %d/%d", rec.Code, flow.completeCalls)
@@ -238,7 +238,7 @@ func TestAuthCallbackClearsStateCookieOnProviderFailureAndReplay(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: OAuthStateCookieName, Value: "state"})
 	rec := httptest.NewRecorder()
 
-	h.Callback(rec, req)
+	NewPlatformRouter(h).ServeHTTP(rec, req)
 
 	if flow.completeCalls != 1 {
 		t.Fatalf("CompleteOAuth calls = %d", flow.completeCalls)
@@ -249,7 +249,7 @@ func TestAuthCallbackClearsStateCookieOnProviderFailureAndReplay(t *testing.T) {
 	}
 
 	replay := httptest.NewRecorder()
-	h.Callback(replay, httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/callback?state=state&code=code", nil))
+	NewPlatformRouter(h).ServeHTTP(replay, httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/callback?state=state&code=code", nil))
 	if replay.Code != http.StatusFound || replay.Header().Get("Location") != "https://app.example.test/login?error=oauth_state_invalid" || flow.completeCalls != 1 {
 		t.Fatalf("replay status/calls = %d/%d", replay.Code, flow.completeCalls)
 	}
@@ -339,7 +339,7 @@ func TestAuthCallbackRedirectsFailuresToConfiguredLogin(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 
-			h.Callback(rec, req)
+			NewPlatformRouter(h).ServeHTTP(rec, req)
 
 			wantLocation := "https://app.example.test/login?error=" + url.QueryEscape(tt.wantCode)
 			if rec.Code != http.StatusFound || rec.Header().Get("Location") != wantLocation {

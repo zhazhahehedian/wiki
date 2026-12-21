@@ -43,7 +43,7 @@ func TestProductionOAuthSuccessRedirectsDirectlyToWorkspace(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/callback?state=test-state&code=test-code&redirect=https://evil.test", nil)
 	req.AddCookie(&http.Cookie{Name: httpx.OAuthStateCookieName, Value: "test-state"})
 	rec := httptest.NewRecorder()
-	h.Callback(rec, req)
+	httpx.NewPlatformRouter(h).ServeHTTP(rec, req)
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://app.example.test/hub" {
 		t.Fatalf("callback status/location = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -159,7 +159,8 @@ func TestProductionAuthRejectsMissingRequiredScopeBeforeSession(t *testing.T) {
 	}
 
 	start := httptest.NewRecorder()
-	authHandler.Start(start, httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/start", nil))
+	router := httpx.NewPlatformRouter(authHandler)
+	router.ServeHTTP(start, httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/start", nil))
 	location, err := url.Parse(start.Header().Get("Location"))
 	if err != nil {
 		t.Fatalf("parse OAuth location: %v", err)
@@ -178,7 +179,7 @@ func TestProductionAuthRejectsMissingRequiredScopeBeforeSession(t *testing.T) {
 	callback := httptest.NewRequest(http.MethodGet, "/api/v1/auth/feishu/callback?state="+url.QueryEscape(state)+"&code=code", nil)
 	callback.AddCookie(stateCookie)
 	rec := httptest.NewRecorder()
-	authHandler.Callback(rec, callback)
+	router.ServeHTTP(rec, callback)
 
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://app.example.test/login?error=feishu_reauth_required" {
 		t.Fatalf("callback status/location = %d %q", rec.Code, rec.Header().Get("Location"))

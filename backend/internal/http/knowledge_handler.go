@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	k "github.com/zenith-wang/it-wiki/backend/internal/knowledge"
+	"github.com/zenith-wang/it-wiki/backend/internal/logx"
 	"github.com/zenith-wang/it-wiki/backend/internal/registry"
 )
 
@@ -90,7 +90,8 @@ func knowledgeResult(w http.ResponseWriter, r *http.Request, value any, e error)
 	}
 	WriteJSON(w, 200, value)
 }
-func (h *KnowledgeHandler) Bases(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Bases(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
@@ -104,25 +105,28 @@ func (h *KnowledgeHandler) Bases(w http.ResponseWriter, r *http.Request) {
 	if !knowledgeJSON(w, r, &in) {
 		return
 	}
-	out, e := h.service.SaveKB(r.Context(), p, chi.URLParam(r, "id"), in)
+	out, e := h.service.SaveKB(r.Context(), p, c.Param("id"), in)
 	knowledgeResult(w, r, out, e)
 }
-func (h *KnowledgeHandler) DeleteBase(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) DeleteBase(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	knowledgeResult(w, r, map[string]bool{"deleted": true}, h.service.Repo.DeleteKB(r.Context(), p, chi.URLParam(r, "id")))
+	knowledgeResult(w, r, map[string]bool{"deleted": true}, h.service.Repo.DeleteKB(r.Context(), p, c.Param("id")))
 }
-func (h *KnowledgeHandler) Documents(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Documents(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	out, e := h.service.Repo.Documents(r.Context(), p, chi.URLParam(r, "id"))
+	out, e := h.service.Repo.Documents(r.Context(), p, c.Param("id"))
 	knowledgeResult(w, r, out, e)
 }
-func (h *KnowledgeHandler) Upload(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Upload(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
@@ -148,39 +152,44 @@ func (h *KnowledgeHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		knowledgeError(w, r, k.ErrInvalid)
 		return
 	}
-	out, e := h.service.Upload(r.Context(), p, chi.URLParam(r, "id"), chi.URLParam(r, "documentID"), header.Filename, data)
+	out, e := h.service.Upload(r.Context(), p, c.Param("id"), c.Param("documentID"), header.Filename, data)
 	knowledgeResult(w, r, out, e)
 }
-func (h *KnowledgeHandler) DeleteDocument(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) DeleteDocument(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	knowledgeResult(w, r, map[string]bool{"deleted": true}, h.service.Repo.DeleteDocument(r.Context(), p, chi.URLParam(r, "id")))
+	knowledgeResult(w, r, map[string]bool{"deleted": true}, h.service.Repo.DeleteDocument(r.Context(), p, c.Param("id")))
 }
-func (h *KnowledgeHandler) Retry(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Retry(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	knowledgeResult(w, r, map[string]bool{"queued": true}, h.service.Repo.Retry(r.Context(), p, chi.URLParam(r, "id")))
+	knowledgeResult(w, r, map[string]bool{"queued": true}, h.service.Repo.Retry(r.Context(), p, c.Param("id")))
 }
-func (h *KnowledgeHandler) Preview(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Preview(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	out, e := h.service.Preview(r.Context(), p, chi.URLParam(r, "id"))
+	out, e := h.service.Preview(r.Context(), p, c.Param("versionID"))
 	knowledgeResult(w, r, out, e)
 }
-func (h *KnowledgeHandler) Search(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Search(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
 	h.search(w, r, p)
 }
-func (h *KnowledgeHandler) MachineSearch(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) MachineSearch(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Cache-Control", "no-store")
 	p, e := h.machinePrincipal(r)
 	if e != nil {
@@ -196,7 +205,8 @@ func (h *KnowledgeHandler) machinePrincipal(r *http.Request) (k.Principal, error
 	}
 	return h.service.Authenticate(r.Context(), auth[1])
 }
-func (h *KnowledgeHandler) MachineImage(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) MachineImage(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	var (
@@ -206,7 +216,7 @@ func (h *KnowledgeHandler) MachineImage(w http.ResponseWriter, r *http.Request) 
 	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 		p, err = h.machinePrincipal(r)
 	} else if q := r.URL.Query(); q.Get("sig") != "" {
-		p, err = h.service.VerifyImageSignature(chi.URLParam(r, "id"), q.Get("app"), q.Get("cred"), q.Get("exp"), q.Get("sig"))
+		p, err = h.service.VerifyImageSignature(c.Param("id"), q.Get("app"), q.Get("cred"), q.Get("exp"), q.Get("sig"))
 	} else {
 		err = k.ErrUnauthenticated
 	}
@@ -214,18 +224,19 @@ func (h *KnowledgeHandler) MachineImage(w http.ResponseWriter, r *http.Request) 
 		knowledgeError(w, r, err)
 		return
 	}
-	h.image(w, r, p, "")
+	h.image(w, r, p, c.Param("id"), "")
 }
-func (h *KnowledgeHandler) VersionImage(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) VersionImage(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if ok {
-		h.image(w, r, p, chi.URLParam(r, "versionID"))
+		h.image(w, r, p, c.Param("id"), c.Param("versionID"))
 	}
 }
-func (h *KnowledgeHandler) image(w http.ResponseWriter, r *http.Request, p k.Principal, versionID string) {
+func (h *KnowledgeHandler) image(w http.ResponseWriter, r *http.Request, p k.Principal, imageID, versionID string) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	err := h.service.ReadImage(r.Context(), p, versionID, chi.URLParam(r, "id"), func(mime, filename string, data []byte) {
+	err := h.service.ReadImage(r.Context(), p, versionID, imageID, func(mime, filename string, data []byte) {
 		w.Header().Set("Content-Type", mime)
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, filename))
 		_, _ = w.Write(data)
@@ -257,12 +268,13 @@ func (h *KnowledgeHandler) search(w http.ResponseWriter, r *http.Request, p k.Pr
 	defer cancel()
 	// The audit records exactly the outcome returned below; a result that
 	// cannot be audited is withheld.
-	if auditErr := h.service.Repo.Audit(ctx, p, in.KBIDs, middleware.GetReqID(r.Context()), status, len(out), time.Since(start)); auditErr != nil && e == nil {
+	if auditErr := h.service.Repo.Audit(ctx, p, in.KBIDs, logx.RequestID(r.Context()), status, len(out), time.Since(start)); auditErr != nil && e == nil {
 		e = k.ErrUnavailable
 	}
-	knowledgeResult(w, r, map[string]any{"request_id": middleware.GetReqID(r.Context()), "matches": out, "retrieval": info}, e)
+	knowledgeResult(w, r, map[string]any{"request_id": logx.RequestID(r.Context()), "matches": out, "retrieval": info}, e)
 }
-func (h *KnowledgeHandler) Audit(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Audit(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
@@ -270,7 +282,8 @@ func (h *KnowledgeHandler) Audit(w http.ResponseWriter, r *http.Request) {
 	out, e := h.service.Repo.AuditEntries(r.Context(), p)
 	knowledgeResult(w, r, out, e)
 }
-func (h *KnowledgeHandler) Applications(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Applications(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
@@ -280,7 +293,7 @@ func (h *KnowledgeHandler) Applications(w http.ResponseWriter, r *http.Request) 
 		knowledgeResult(w, r, out, e)
 		return
 	}
-	id := chi.URLParam(r, "id")
+	id := c.Param("id")
 	if id != "" {
 		if _, e := uuid.Parse(id); e != nil {
 			knowledgeError(w, r, k.ErrInvalid)
@@ -294,18 +307,20 @@ func (h *KnowledgeHandler) Applications(w http.ResponseWriter, r *http.Request) 
 	out, e := h.service.SaveApplication(r.Context(), p, id, in)
 	knowledgeResult(w, r, out, e)
 }
-func (h *KnowledgeHandler) Rotate(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Rotate(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	out, e := h.service.Rotate(r.Context(), p, chi.URLParam(r, "id"))
+	out, e := h.service.Rotate(r.Context(), p, c.Param("id"))
 	knowledgeResult(w, r, out, e)
 }
-func (h *KnowledgeHandler) Revoke(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) Revoke(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	knowledgeResult(w, r, map[string]bool{"revoked": true}, h.service.Repo.Revoke(r.Context(), p, chi.URLParam(r, "id")))
+	knowledgeResult(w, r, map[string]bool{"revoked": true}, h.service.Repo.Revoke(r.Context(), p, c.Param("id")))
 }

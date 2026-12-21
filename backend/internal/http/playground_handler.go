@@ -8,7 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gin-gonic/gin"
+	"github.com/zenith-wang/it-wiki/backend/internal/logx"
 	"github.com/zenith-wang/it-wiki/backend/internal/playground"
 )
 
@@ -41,7 +42,7 @@ func playgroundError(w http.ResponseWriter, r *http.Request, err error) {
 		case 400, 404, 422:
 			message = fmt.Sprintf("模型服务不接受本次请求（HTTP %d），请检查模型名称、最大输出 Tokens、采样参数和输入长度", status)
 		}
-		slog.Warn("model upstream rejected", "request_id", middleware.GetReqID(r.Context()), "upstream_status", status)
+		slog.Warn("model upstream rejected", "request_id", logx.RequestID(r.Context()), "upstream_status", status)
 		WriteError(w, r, WithDetails(NewAPIError(502, "model_upstream_rejected", message), map[string]any{"upstream_status": status}))
 	case errors.Is(err, playground.ErrUpstream):
 		WriteError(w, r, NewAPIError(502, "model_service_failed", "模型服务失败或响应在完成前中断，请重试；若反复出现，请检查接口配置或中转服务"))
@@ -62,10 +63,11 @@ func decodePlayground(w http.ResponseWriter, r *http.Request, v any) error {
 	}
 	return nil
 }
-func (h *PlaygroundHandler) Get(w http.ResponseWriter, r *http.Request) {
+func (h *PlaygroundHandler) Get(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Cache-Control", "no-store")
 	u, _ := CurrentUserFromContext(r.Context())
-	c, e := h.service.Get(r.Context(), u.ID)
+	connection, e := h.service.Get(r.Context(), u.ID)
 	if errors.Is(e, playground.ErrNotConfigured) {
 		WriteJSON(w, 200, nil)
 		return
@@ -74,9 +76,10 @@ func (h *PlaygroundHandler) Get(w http.ResponseWriter, r *http.Request) {
 		playgroundError(w, r, e)
 		return
 	}
-	WriteJSON(w, 200, c)
+	WriteJSON(w, 200, connection)
 }
-func (h *PlaygroundHandler) Save(w http.ResponseWriter, r *http.Request) {
+func (h *PlaygroundHandler) Save(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Cache-Control", "no-store")
 	var data playground.SaveRequest
 	if e := decodePlayground(w, r, &data); e != nil {
@@ -84,14 +87,15 @@ func (h *PlaygroundHandler) Save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := CurrentUserFromContext(r.Context())
-	c, e := h.service.Save(r.Context(), u.ID, data)
+	connection, e := h.service.Save(r.Context(), u.ID, data)
 	if e != nil {
 		playgroundError(w, r, e)
 		return
 	}
-	WriteJSON(w, 200, c)
+	WriteJSON(w, 200, connection)
 }
-func (h *PlaygroundHandler) Delete(w http.ResponseWriter, r *http.Request) {
+func (h *PlaygroundHandler) Delete(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	u, _ := CurrentUserFromContext(r.Context())
 	if e := h.service.Delete(r.Context(), u.ID); e != nil {
 		playgroundError(w, r, e)
@@ -99,7 +103,8 @@ func (h *PlaygroundHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
-func (h *PlaygroundHandler) Models(w http.ResponseWriter, r *http.Request) {
+func (h *PlaygroundHandler) Models(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Cache-Control", "no-store")
 	var input playground.ModelsRequest
 	if err := decodePlayground(w, r, &input); err != nil {
@@ -114,7 +119,8 @@ func (h *PlaygroundHandler) Models(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, map[string]any{"models": models})
 }
-func (h *PlaygroundHandler) Stream(w http.ResponseWriter, r *http.Request) {
+func (h *PlaygroundHandler) Stream(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	var data playground.ChatRequest
 	if e := decodePlayground(w, r, &data); e != nil {
 		playgroundError(w, r, e)

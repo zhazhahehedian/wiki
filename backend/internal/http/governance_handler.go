@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 	"github.com/zenith-wang/it-wiki/backend/internal/registry"
 )
 
@@ -34,7 +34,8 @@ func decodeGovernance(w http.ResponseWriter, r *http.Request, out any) error {
 	}
 	return nil
 }
-func (h *RegistryHandler) Identity(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Identity(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -46,10 +47,12 @@ func (h *RegistryHandler) Identity(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, d)
 }
-func (h *RegistryHandler) Catalog(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Catalog(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	h.governanceList(w, r, false)
 }
-func (h *RegistryHandler) Reviews(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Reviews(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	h.governanceList(w, r, true)
 }
 func (h *RegistryHandler) governanceList(w http.ResponseWriter, r *http.Request, reviews bool) {
@@ -74,20 +77,22 @@ func (h *RegistryHandler) governanceList(w http.ResponseWriter, r *http.Request,
 	}
 	WriteJSON(w, 200, page)
 }
-func (h *RegistryHandler) Published(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Published(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
 	}
-	d, e := h.service.Published(r.Context(), user, chi.URLParam(r, "slug"))
+	d, e := h.service.Published(r.Context(), user, c.Param("slug"))
 	if e != nil {
 		registryHTTPError(w, r, e)
 		return
 	}
 	WriteJSON(w, 200, d)
 }
-func (h *RegistryHandler) Action(action string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Action(action string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		w, r := c.Writer, c.Request
 		user, ok := registryUser(w, r)
 		if !ok {
 			return
@@ -97,7 +102,7 @@ func (h *RegistryHandler) Action(action string) http.HandlerFunc {
 			registryHTTPError(w, r, e)
 			return
 		}
-		d, e := h.service.Act(r.Context(), user, chi.URLParam(r, "slug"), action, input)
+		d, e := h.service.Act(r.Context(), user, c.Param("slug"), action, input)
 		if e != nil {
 			registryHTTPError(w, r, e)
 			return
@@ -105,19 +110,21 @@ func (h *RegistryHandler) Action(action string) http.HandlerFunc {
 		WriteJSON(w, 200, d)
 	}
 }
-func (h *RegistryHandler) Files(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Files(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
 	}
-	files, e := h.service.Files(r.Context(), user, chi.URLParam(r, "slug"), chi.URLParam(r, "versionID"))
+	files, e := h.service.Files(r.Context(), user, c.Param("slug"), c.Param("versionID"))
 	if e != nil {
 		registryHTTPError(w, r, e)
 		return
 	}
 	WriteJSON(w, 200, map[string]any{"files": files})
 }
-func (h *RegistryHandler) Audit(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Audit(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -135,7 +142,8 @@ func (h *RegistryHandler) Audit(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, page)
 }
-func (h *RegistryHandler) Profiles(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Profiles(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -152,7 +160,8 @@ func (h *RegistryHandler) Profiles(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, page)
 }
-func (h *RegistryHandler) SetDepartment(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) SetDepartment(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -162,7 +171,7 @@ func (h *RegistryHandler) SetDepartment(w http.ResponseWriter, r *http.Request) 
 		registryHTTPError(w, r, e)
 		return
 	}
-	d, e := h.service.SetDepartment(r.Context(), user, chi.URLParam(r, "openID"), input)
+	d, e := h.service.SetDepartment(r.Context(), user, c.Param("openID"), input)
 	if e != nil {
 		registryHTTPError(w, r, e)
 		return
@@ -170,7 +179,8 @@ func (h *RegistryHandler) SetDepartment(w http.ResponseWriter, r *http.Request) 
 	WriteJSON(w, 200, d)
 }
 
-func (h *RegistryHandler) SetReviewer(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) SetReviewer(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -180,7 +190,7 @@ func (h *RegistryHandler) SetReviewer(w http.ResponseWriter, r *http.Request) {
 		registryHTTPError(w, r, e)
 		return
 	}
-	out, e := h.service.SetReviewer(r.Context(), user, chi.URLParam(r, "openID"), input)
+	out, e := h.service.SetReviewer(r.Context(), user, c.Param("openID"), input)
 	if e != nil {
 		registryHTTPError(w, r, e)
 		return
@@ -188,7 +198,8 @@ func (h *RegistryHandler) SetReviewer(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, out)
 }
 
-func (h *RegistryHandler) Reviewers(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Reviewers(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -205,7 +216,8 @@ func (h *RegistryHandler) Reviewers(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, out)
 }
-func (h *RegistryHandler) Downloaders(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Downloaders(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -215,7 +227,7 @@ func (h *RegistryHandler) Downloaders(w http.ResponseWriter, r *http.Request) {
 		registryHTTPError(w, r, e)
 		return
 	}
-	page, e := h.service.Downloaders(r.Context(), user, chi.URLParam(r, "slug"), f)
+	page, e := h.service.Downloaders(r.Context(), user, c.Param("slug"), f)
 	if e != nil {
 		registryHTTPError(w, r, e)
 		return

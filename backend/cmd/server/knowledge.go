@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -20,6 +19,7 @@ import (
 	httpx "github.com/zenith-wang/it-wiki/backend/internal/http"
 	"github.com/zenith-wang/it-wiki/backend/internal/infra/embedder"
 	"github.com/zenith-wang/it-wiki/backend/internal/knowledge"
+	"github.com/zenith-wang/it-wiki/backend/internal/logx"
 	"github.com/zenith-wang/it-wiki/backend/internal/repo"
 )
 
@@ -142,7 +142,7 @@ func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage, cfg *config
 	// so the client is captured by the enqueue closure after construction.
 	var rc *river.Client[pgx.Tx]
 	r := repo.NewKnowledgeRepository(pool, func(ctx context.Context, tx pgx.Tx, id string) error {
-		_, e := rc.InsertTx(ctx, tx, knowledge.Job{VersionID: id, RequestID: middleware.GetReqID(ctx)}, nil)
+		_, e := rc.InsertTx(ctx, tx, knowledge.Job{VersionID: id, RequestID: logx.RequestID(ctx)}, nil)
 		return e
 	})
 	s := knowledge.New(r, storage, embedding, min)

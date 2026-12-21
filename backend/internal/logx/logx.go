@@ -2,6 +2,7 @@
 package logx
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -65,4 +66,15 @@ func NewRequestID() string {
 		return "req-unavailable"
 	}
 	return "req-" + hex.EncodeToString(buf[:])
+}
+
+type requestIDKey struct{}
+
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestIDKey{}, id)
+}
+
+func RequestID(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDKey{}).(string)
+	return id
 }

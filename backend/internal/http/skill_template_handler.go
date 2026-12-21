@@ -1,13 +1,12 @@
 package http
 
 import (
-	"net/http"
-
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 	"github.com/zenith-wang/it-wiki/backend/internal/skillbuilder"
 )
 
-func (h *RegistryHandler) SkillTemplate(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) SkillTemplate(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -17,7 +16,7 @@ func (h *RegistryHandler) SkillTemplate(w http.ResponseWriter, r *http.Request) 
 		WriteError(w, r, NewAPIError(400, "template_version_required", "请从市场详情选择具体的上线版本"))
 		return
 	}
-	d, files, err := h.service.PublishedFiles(r.Context(), user, chi.URLParam(r, "slug"), versionID)
+	d, files, err := h.service.PublishedFiles(r.Context(), user, c.Param("slug"), versionID)
 	if err != nil {
 		registryHTTPError(w, r, err)
 		return

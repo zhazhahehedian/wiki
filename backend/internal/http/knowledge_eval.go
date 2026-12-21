@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	k "github.com/zenith-wang/it-wiki/backend/internal/knowledge"
 )
@@ -77,12 +77,13 @@ func readEvalJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, op
 	}
 	return true
 }
-func (h *KnowledgeHandler) EvalSuites(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) EvalSuites(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	id := chi.URLParam(r, "id")
+	id := c.Param("id")
 	ctx := r.Context()
 	if r.Method == http.MethodGet {
 		v, e := h.service.Repo.EvalSuites(ctx, p, id)
@@ -96,12 +97,13 @@ func (h *KnowledgeHandler) EvalSuites(w http.ResponseWriter, r *http.Request) {
 	v, e := h.service.Repo.SaveEvalSuite(ctx, p, id, "", in)
 	knowledgeResult(w, r, v, e)
 }
-func (h *KnowledgeHandler) EvalSuite(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) EvalSuite(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	id := chi.URLParam(r, "suiteID")
+	id := c.Param("suiteID")
 	ctx := r.Context()
 	switch r.Method {
 	case http.MethodGet:
@@ -118,12 +120,13 @@ func (h *KnowledgeHandler) EvalSuite(w http.ResponseWriter, r *http.Request) {
 		knowledgeResult(w, r, v, e)
 	}
 }
-func (h *KnowledgeHandler) EvalRuns(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) EvalRuns(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	id := chi.URLParam(r, "suiteID")
+	id := c.Param("suiteID")
 	ctx := r.Context()
 	if r.Method == http.MethodGet {
 		v, e := h.service.Repo.EvalRuns(ctx, p, id)
@@ -143,15 +146,17 @@ func (h *KnowledgeHandler) EvalRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, http.StatusAccepted, v)
 }
-func (h *KnowledgeHandler) EvalRun(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) EvalRun(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
 	}
-	v, e := h.service.Repo.EvalRun(r.Context(), p, chi.URLParam(r, "runID"))
+	v, e := h.service.Repo.EvalRun(r.Context(), p, c.Param("runID"))
 	knowledgeResult(w, r, v, e)
 }
-func (h *KnowledgeHandler) EvalTrace(w http.ResponseWriter, r *http.Request) {
+func (h *KnowledgeHandler) EvalTrace(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
 	if !ok {
 		return
@@ -169,8 +174,8 @@ func (h *KnowledgeHandler) EvalTrace(w http.ResponseWriter, r *http.Request) {
 	if !knowledgeJSON(w, r, &in) {
 		return
 	}
-	c := k.EvalCase{Query: in.Query, ExpectedTitle: in.ExpectedTitle, ExpectedEvidence: in.ExpectedEvidence, ExpectedLine: in.ExpectedLine,
+	testCase := k.EvalCase{Query: in.Query, ExpectedTitle: in.ExpectedTitle, ExpectedEvidence: in.ExpectedEvidence, ExpectedLine: in.ExpectedLine,
 		ExpectedHeading: in.ExpectedHeading, RequireFirst: in.RequireFirst, NoAnswer: in.NoAnswer}
-	v, e := h.service.Trace(r.Context(), p, chi.URLParam(r, "id"), c, in.TopK)
+	v, e := h.service.Trace(r.Context(), p, c.Param("id"), testCase, in.TopK)
 	knowledgeResult(w, r, v, e)
 }

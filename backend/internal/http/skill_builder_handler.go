@@ -8,7 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gin-gonic/gin"
+	"github.com/zenith-wang/it-wiki/backend/internal/logx"
 	"github.com/zenith-wang/it-wiki/backend/internal/playground"
 	"github.com/zenith-wang/it-wiki/backend/internal/skillbuilder"
 )
@@ -50,7 +51,8 @@ func skillBuilderError(w http.ResponseWriter, r *http.Request, e error) {
 		registryHTTPError(w, r, e)
 	}
 }
-func (h *SkillBuilderHandler) Turn(w http.ResponseWriter, r *http.Request) {
+func (h *SkillBuilderHandler) Turn(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -63,14 +65,15 @@ func (h *SkillBuilderHandler) Turn(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	reply, e := h.service.Turn(r.Context(), user, input)
 	// Never log conversation text, material, generated content or credentials.
-	slog.Info("skill generation finished", "request_id", middleware.GetReqID(r.Context()), "model", input.Model, "success", e == nil, "duration", time.Since(started).String())
+	slog.Info("skill generation finished", "request_id", logx.RequestID(r.Context()), "model", input.Model, "success", e == nil, "duration", time.Since(started).String())
 	if e != nil {
 		skillBuilderError(w, r, e)
 		return
 	}
 	WriteJSON(w, 200, reply)
 }
-func (h *SkillBuilderHandler) Save(w http.ResponseWriter, r *http.Request) {
+func (h *SkillBuilderHandler) Save(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return

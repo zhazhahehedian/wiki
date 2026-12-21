@@ -6,15 +6,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gin-gonic/gin"
+	"github.com/zenith-wang/it-wiki/backend/internal/logx"
 )
 
 func TestRequestIDRejectsInjectionAndKeepsSafeIDs(t *testing.T) {
 	var seen string
-	h := RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = middleware.GetReqID(r.Context())
-		w.WriteHeader(http.StatusNoContent)
-	}))
+	h := testHandler(RequestID, func(c *gin.Context) {
+		seen = logx.RequestID(c.Request.Context())
+		c.Status(http.StatusNoContent)
+	})
 
 	safe := httptest.NewRequest(http.MethodGet, "/", nil)
 	safe.Header.Set("X-Request-Id", "client-123")

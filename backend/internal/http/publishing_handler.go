@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 	"github.com/zenith-wang/it-wiki/backend/internal/domain"
 	"github.com/zenith-wang/it-wiki/backend/internal/publishing"
 	"github.com/zenith-wang/it-wiki/backend/internal/registry"
@@ -28,7 +28,8 @@ func publishingHTTPError(w http.ResponseWriter, r *http.Request, e error) {
 		WriteError(w, r, e)
 	}
 }
-func (h *PublishingHandler) Credentials(w http.ResponseWriter, r *http.Request) {
+func (h *PublishingHandler) Credentials(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -47,7 +48,7 @@ func (h *PublishingHandler) Credentials(w http.ResponseWriter, r *http.Request) 
 		}
 		WriteJSON(w, 201, out)
 	case http.MethodDelete:
-		if e := h.service.Revoke(r.Context(), user, chi.URLParam(r, "id")); e != nil {
+		if e := h.service.Revoke(r.Context(), user, c.Param("id")); e != nil {
 			publishingHTTPError(w, r, e)
 			return
 		}
@@ -61,23 +62,25 @@ func (h *PublishingHandler) Credentials(w http.ResponseWriter, r *http.Request) 
 		WriteJSON(w, 200, map[string]any{"items": out})
 	}
 }
-func (h *PublishingHandler) Require(scope string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			parts := strings.Fields(r.Header.Get("Authorization"))
-			if len(r.Header.Values("Authorization")) != 1 || len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-				publishingHTTPError(w, r, publishing.ErrUnauthenticated)
-				return
-			}
-			p, e := h.service.Authenticate(r.Context(), parts[1], scope)
-			if e != nil {
-				publishingHTTPError(w, r, e)
-				return
-			}
-			ctx := WithCurrentUser(r.Context(), domain.User{ID: p.UserID})
-			ctx = registry.WithCredentialID(ctx, p.CredentialID)
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
+func (h *PublishingHandler) Require(scope string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		w, r := c.Writer, c.Request
+		w.Header().Set("Cache-Control", "no-store")
+		parts := strings.Fields(r.Header.Get("Authorization"))
+		if len(r.Header.Values("Authorization")) != 1 || len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			c.Abort()
+			publishingHTTPError(w, r, publishing.ErrUnauthenticated)
+			return
+		}
+		p, e := h.service.Authenticate(r.Context(), parts[1], scope)
+		if e != nil {
+			c.Abort()
+			publishingHTTPError(w, r, e)
+			return
+		}
+		ctx := WithCurrentUser(r.Context(), domain.User{ID: p.UserID})
+		ctx = registry.WithCredentialID(ctx, p.CredentialID)
+		c.Request = r.WithContext(ctx)
+		c.Next()
 	}
 }

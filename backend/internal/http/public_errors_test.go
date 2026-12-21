@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gin-gonic/gin"
 )
 
 const publicErrorSecret = "token=secret-token provider_body=private-content"
@@ -24,9 +24,9 @@ func TestWriteErrorRedactsUnmappedErrorsAndLogsSafeContext(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
 	recorder := httptest.NewRecorder()
-	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, r, secretPublicError{})
-	}))
+	handler := testHandler(RequestID, func(c *gin.Context) {
+		WriteError(c.Writer, c.Request, secretPublicError{})
+	})
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/failure", nil))
 
 	body := recorder.Body.String()
@@ -39,5 +39,28 @@ func TestWriteErrorRedactsUnmappedErrorsAndLogsSafeContext(t *testing.T) {
 	}
 	if strings.Contains(body, publicErrorSecret) || strings.Contains(logs.String(), publicErrorSecret) {
 		t.Fatalf("secret leaked: body=%q logs=%q", body, logs.String())
+	}
+}
+
+func TestRecoveryKeepsSecretsOutOfLogsAndResponse(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	handler := testHandler(RequestID, SanitizedAccessLogger, recoverRequest, func(*gin.Context) {
+		panic(publicErrorSecret)
+	})
+	req := httptest.NewRequest("GET", "/failure?sig=private-signature", nil)
+	req.Header.Set("X-Request-Id", "panic-check")
+	req.Header.Set("Authorization", "Bearer private-header")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != 500 || !strings.Contains(rec.Body.String(), "panic-check") || !strings.Contains(logs.String(), "status=500") {
+		t.Fatalf("unexpected recovery: %d %s %s", rec.Code, rec.Body, logs.String())
+	}
+	for _, secret := range []string{publicErrorSecret, "private-signature", "private-header"} {
+		if strings.Contains(logs.String(), secret) || strings.Contains(rec.Body.String(), secret) {
+			t.Fatal("sensitive information in logs or response")
+		}
 	}
 }

@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gin-gonic/gin"
+	"github.com/zenith-wang/it-wiki/backend/internal/logx"
 	"github.com/zenith-wang/it-wiki/backend/internal/registry"
 )
 
@@ -57,11 +57,11 @@ func registryHTTPError(w http.ResponseWriter, r *http.Request, e error) {
 	}
 }
 func registryUser(w http.ResponseWriter, r *http.Request) (string, bool) {
-	*r = *r.WithContext(registry.WithRequestID(r.Context(), middleware.GetReqID(r.Context())))
 	w.Header().Set("Cache-Control", "no-store")
 	return requireUserID(w, r)
 }
-func (h *RegistryHandler) List(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) List(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -85,19 +85,21 @@ func (h *RegistryHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, page)
 }
-func (h *RegistryHandler) Get(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Get(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
 	}
-	d, e := h.service.Get(r.Context(), user, chi.URLParam(r, "slug"))
+	d, e := h.service.Get(r.Context(), user, c.Param("slug"))
 	if e != nil {
 		registryHTTPError(w, r, e)
 		return
 	}
 	WriteJSON(w, 200, d)
 }
-func (h *RegistryHandler) Save(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Save(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -113,7 +115,7 @@ func (h *RegistryHandler) Save(w http.ResponseWriter, r *http.Request) {
 			registryHTTPError(w, r, registry.ErrInvalid)
 			return
 		}
-		h.saveResult(w, r, user, input, nil)
+		h.saveResult(w, r, user, c.Param("slug"), input, nil)
 		return
 	}
 	reader, e := r.MultipartReader()
@@ -183,10 +185,9 @@ func (h *RegistryHandler) Save(w http.ResponseWriter, r *http.Request) {
 		registryHTTPError(w, r, registry.ErrInvalid)
 		return
 	}
-	h.saveResult(w, r, user, input, files)
+	h.saveResult(w, r, user, c.Param("slug"), input, files)
 }
-func (h *RegistryHandler) saveResult(w http.ResponseWriter, r *http.Request, user string, input registry.SaveRequest, files []registry.File) {
-	slug := chi.URLParam(r, "slug")
+func (h *RegistryHandler) saveResult(w http.ResponseWriter, r *http.Request, user, slug string, input registry.SaveRequest, files []registry.File) {
 	detail, e := h.service.Save(r.Context(), user, slug, input, files)
 	if e != nil {
 		registryHTTPError(w, r, e)
@@ -210,14 +211,15 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (h *RegistryHandler) Download(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Download(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
 	}
-	slug := chi.URLParam(r, "slug")
+	slug := c.Param("slug")
 	copied := &countingWriter{w: w}
-	version, err := h.service.Download(r.Context(), user, slug, chi.URLParam(r, "versionID"), copied, func(v registry.Version) error {
+	version, err := h.service.Download(r.Context(), user, slug, c.Param("versionID"), copied, func(v registry.Version) error {
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": slug + "-" + v.Version + ".zip"}))
 		if v.BundleSize > 0 {
@@ -234,7 +236,7 @@ func (h *RegistryHandler) Download(w http.ResponseWriter, r *http.Request) {
 	}
 	// The body was fully written; the audit is the only failure left.
 	if errors.Is(err, registry.ErrAudit) {
-		slog.Error("bundle download completed but audit failed", "request_id", middleware.GetReqID(r.Context()), "version_id", version.ID)
+		slog.Error("bundle download completed but audit failed", "request_id", logx.RequestID(r.Context()), "version_id", version.ID)
 		return
 	}
 	// No bytes left the handler, so the status line is still available.
@@ -251,7 +253,8 @@ func (h *RegistryHandler) Download(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateUpload starts a part upload for a large MCP package.
-func (h *RegistryHandler) CreateUpload(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) CreateUpload(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -276,12 +279,13 @@ func (h *RegistryHandler) CreateUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 // Upload reports received parts so the browser can resume.
-func (h *RegistryHandler) Upload(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) Upload(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
 	}
-	upload, e := h.service.Upload(r.Context(), user, chi.URLParam(r, "uploadID"))
+	upload, e := h.service.Upload(r.Context(), user, c.Param("uploadID"))
 	if e != nil {
 		registryHTTPError(w, r, e)
 		return
@@ -290,18 +294,19 @@ func (h *RegistryHandler) Upload(w http.ResponseWriter, r *http.Request) {
 }
 
 // UploadPart receives one raw part body (application/octet-stream).
-func (h *RegistryHandler) UploadPart(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) UploadPart(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
 	}
-	part, e := strconv.Atoi(chi.URLParam(r, "part"))
+	part, e := strconv.Atoi(c.Param("part"))
 	if e != nil {
 		registryHTTPError(w, r, registry.ErrInvalid)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, registry.UploadPartSize+1)
-	if e = h.service.UploadPart(r.Context(), user, chi.URLParam(r, "uploadID"), part, r.Body); e != nil {
+	if e = h.service.UploadPart(r.Context(), user, c.Param("uploadID"), part, r.Body); e != nil {
 		registryHTTPError(w, r, e)
 		return
 	}
@@ -309,12 +314,13 @@ func (h *RegistryHandler) UploadPart(w http.ResponseWriter, r *http.Request) {
 }
 
 // CompleteUpload assembles and validates the package.
-func (h *RegistryHandler) CompleteUpload(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) CompleteUpload(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
 	}
-	upload, e := h.service.CompleteUpload(r.Context(), user, chi.URLParam(r, "uploadID"))
+	upload, e := h.service.CompleteUpload(r.Context(), user, c.Param("uploadID"))
 	if e != nil {
 		registryHTTPError(w, r, e)
 		return
@@ -322,12 +328,13 @@ func (h *RegistryHandler) CompleteUpload(w http.ResponseWriter, r *http.Request)
 	WriteJSON(w, 200, upload)
 }
 
-func (h *RegistryHandler) CancelUpload(w http.ResponseWriter, r *http.Request) {
+func (h *RegistryHandler) CancelUpload(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
 	}
-	if e := h.service.CancelUpload(r.Context(), user, chi.URLParam(r, "uploadID")); e != nil {
+	if e := h.service.CancelUpload(r.Context(), user, c.Param("uploadID")); e != nil {
 		registryHTTPError(w, r, e)
 		return
 	}

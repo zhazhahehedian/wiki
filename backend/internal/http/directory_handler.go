@@ -3,8 +3,8 @@ package http
 import (
 	"errors"
 	"net/http"
-	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/zenith-wang/it-wiki/backend/internal/directory"
 )
 
@@ -24,7 +24,8 @@ func directoryHTTPError(w http.ResponseWriter, r *http.Request, e error) bool {
 	}
 	return true
 }
-func (h *DirectoryHandler) Departments(w http.ResponseWriter, r *http.Request) {
+func (h *DirectoryHandler) Departments(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -42,7 +43,8 @@ func (h *DirectoryHandler) Departments(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, page)
 }
-func (h *DirectoryHandler) Users(w http.ResponseWriter, r *http.Request) {
+func (h *DirectoryHandler) Users(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := registryUser(w, r)
 	if !ok {
 		return
@@ -60,14 +62,9 @@ func (h *DirectoryHandler) Users(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, page)
 }
-func (h *DirectoryHandler) Membership(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Directory browsing never grants membership. Refresh only where registry
-		// permissions are consumed, and let the repository reject expired data.
-		path := r.URL.Path
-		if strings.HasPrefix(path, "/api/v1/catalog") || strings.HasPrefix(path, "/api/v1/knowledge/") || strings.HasPrefix(path, "/api/v1/capabilities") || path == "/api/v1/governance/me" || strings.HasPrefix(path, "/api/v1/open/capabilities") {
-			_ = h.service.EnsureMembership(r.Context(), UserIDFromContext(r.Context()))
-		}
-		next.ServeHTTP(w, r)
-	})
+func (h *DirectoryHandler) Membership(c *gin.Context) {
+	// The repository rejects expired membership if refreshing fails.
+	ctx := c.Request.Context()
+	_ = h.service.EnsureMembership(ctx, UserIDFromContext(ctx))
+	c.Next()
 }

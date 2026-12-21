@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/zenith-wang/it-wiki/backend/internal/domain"
@@ -55,35 +56,40 @@ func requireUserID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return user.ID, true
 }
 
-func (h *AuthHandler) Middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h.disabled {
-			writeUnauthenticated(w, r)
+func (h *AuthHandler) Middleware(c *gin.Context) {
+	w, r := c.Writer, c.Request
+	if h.disabled {
+		c.Abort()
+		writeUnauthenticated(w, r)
+		return
+	}
+	cookie, err := r.Cookie(SessionCookieName)
+	if err != nil || cookie.Value == "" {
+		c.Abort()
+		writeUnauthenticated(w, r)
+		return
+	}
+	session, err := h.sessions.Get(r.Context(), cookie.Value)
+	if err != nil {
+		c.Abort()
+		writeUnauthenticated(w, r)
+		return
+	}
+	user, err := h.users.User(r.Context(), session.UserID)
+	if err != nil || user.ID == "" || user.ID != session.UserID {
+		c.Abort()
+		writeUnauthenticated(w, r)
+		return
+	}
+	if !isSafeMethod(r.Method) {
+		if r.Header.Get("Origin") != h.frontendOrigin || !validCSRF(r.Header.Get(CSRFHeaderName), session.CSRFTokenHash) {
+			c.Abort()
+			WriteError(w, r, NewAPIError(http.StatusForbidden, CodeCSRFRejected, "request origin or csrf token is invalid"))
 			return
 		}
-		cookie, err := r.Cookie(SessionCookieName)
-		if err != nil || cookie.Value == "" {
-			writeUnauthenticated(w, r)
-			return
-		}
-		session, err := h.sessions.Get(r.Context(), cookie.Value)
-		if err != nil {
-			writeUnauthenticated(w, r)
-			return
-		}
-		user, err := h.users.User(r.Context(), session.UserID)
-		if err != nil || user.ID == "" || user.ID != session.UserID {
-			writeUnauthenticated(w, r)
-			return
-		}
-		if !isSafeMethod(r.Method) {
-			if r.Header.Get("Origin") != h.frontendOrigin || !validCSRF(r.Header.Get(CSRFHeaderName), session.CSRFTokenHash) {
-				WriteError(w, r, NewAPIError(http.StatusForbidden, CodeCSRFRejected, "request origin or csrf token is invalid"))
-				return
-			}
-		}
-		next.ServeHTTP(w, r.WithContext(WithCurrentUser(r.Context(), user)))
-	})
+	}
+	c.Request = r.WithContext(WithCurrentUser(r.Context(), user))
+	c.Next()
 }
 
 func isSafeMethod(method string) bool {

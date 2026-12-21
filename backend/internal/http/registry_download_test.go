@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/zenith-wang/it-wiki/backend/internal/domain"
 	"github.com/zenith-wang/it-wiki/backend/internal/registry"
@@ -71,20 +70,21 @@ func (f *failAfterReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func downloadRequest() *http.Request {
-	route := chi.NewRouteContext()
-	route.URLParams.Add("slug", "slug")
-	route.URLParams.Add("versionID", "v1")
-	ctx := WithCurrentUser(context.Background(), domain.User{ID: uuid.NewString()})
-	ctx = context.WithValue(ctx, chi.RouteCtxKey, route)
-	return httptest.NewRequest(http.MethodGet, "/api/v1/capabilities/slug/versions/v1/bundle", nil).WithContext(ctx)
+func serveDownload(t *testing.T, rec *httptest.ResponseRecorder, handler *RegistryHandler) {
+	t.Helper()
+	user := domain.User{ID: uuid.NewString()}
+	auth := newTestAuthHandler(t, &fakeAuthFlow{}, &fakeSessionStore{session: domain.Session{UserID: user.ID}}, fakeUserResolver{user: user})
+	router := NewCapabilityHubRouter(Handlers{Auth: auth, Registry: handler})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/capabilities/slug/versions/v1/bundle", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: "session"})
+	router.ServeHTTP(rec, req)
 }
 
 func TestBundleDownloadFailureIsNotSuccess(t *testing.T) {
 	repo := &downloadStubRepo{}
 	handler := NewRegistryHandler(registry.New(repo, &scriptedStorage{data: []byte("zip!"), failAfter: 0}))
 	rec := httptest.NewRecorder()
-	handler.Download(rec, downloadRequest())
+	serveDownload(t, rec, handler)
 	if rec.Code == http.StatusOK || repo.audits != 0 || bytes.Contains(rec.Body.Bytes(), []byte("zip")) {
 		t.Fatalf("failed copy reported success: status=%d audits=%d body=%q", rec.Code, repo.audits, rec.Body.String())
 	}
@@ -98,7 +98,7 @@ func TestBundleDownloadFailureIsNotSuccess(t *testing.T) {
 				t.Fatal("partial copy finished as a normal response")
 			}
 		}()
-		handler.Download(rec, downloadRequest())
+		serveDownload(t, rec, handler)
 		t.Fatal("partial copy returned without aborting")
 	}()
 	if repo.audits != 0 {
@@ -108,7 +108,7 @@ func TestBundleDownloadFailureIsNotSuccess(t *testing.T) {
 	repo = &downloadStubRepo{}
 	handler = NewRegistryHandler(registry.New(repo, &scriptedStorage{data: []byte("zip!"), failAfter: -1}))
 	rec = httptest.NewRecorder()
-	handler.Download(rec, downloadRequest())
+	serveDownload(t, rec, handler)
 	if rec.Code != http.StatusOK || rec.Body.String() != "zip!" || repo.audits != 1 {
 		t.Fatalf("complete download: status=%d audits=%d body=%q", rec.Code, repo.audits, rec.Body.String())
 	}

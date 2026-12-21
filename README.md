@@ -67,8 +67,20 @@ pnpm build
 
 standalone 构建在 Linux/WSL 验证；Windows 可能在最终 symlink-copy 阶段因权限报 EPERM。测试中的模拟 OAuth 不替代真实飞书授权验收。认证部署与排错见 [飞书集成部署与排错](docs/deploy-debug-feishu.md)，其中 KB 导入/同步部分仅供遗留维护。
 
+## HTTP 请求处理
+
+[服务入口](backend/cmd/server/main.go) 用 `http.Server` 管理监听与优雅停机。[Gin 路由](backend/internal/http/router.go) 按调用方分组，统一处理请求 ID、脱敏访问日志、异常恢复和跨域预检。
+
+| 调用方 | 典型路径 | 鉴权方式 |
+| --- | --- | --- |
+| 浏览器 | `/api/v1/capabilities`、`/api/v1/knowledge/bases` | 飞书登录后的 Session，写请求另验 Origin 和 CSRF Token |
+| 发布工具 | `/api/v1/open/capabilities` | Bearer 凭证，按读取、写入、提审分别校验权限 |
+| 知识应用 | `/api/v1/knowledge/search`、`/api/v1/knowledge/images/:id` | 应用凭证，取图还支持短时签名链接 |
+
+处理器通过 `c.Request.Context()` 传递身份、请求 ID 和取消信号。普通请求默认限时 1 分钟，整包上传与合并校验为 3 分钟，包下载为 15 分钟。模型对话和 Skill 生成沿用服务层的 5 分钟时限。可从[路由测试](backend/internal/http/platform_router_test.go)、[流式请求与取消测试](backend/internal/http/skill_builder_handler_test.go)和[下载中断测试](backend/internal/http/registry_download_test.go)查看关键场景。
+
 ## 结构
 
-- `backend/`：Go/chi、pgx/sqlc、goose、River、PostgreSQL + pgvector、MinIO；`internal/knowledge` 为知识服务。遗留 KB/RAG/聊天代码已删除（历史表保留），需参考时见 git 提交 `c18e34e`。
+- `backend/`：Go/Gin、pgx/sqlc、goose、River、PostgreSQL + pgvector、MinIO；`internal/knowledge` 为知识服务。遗留 KB/RAG/聊天代码已删除（历史表保留），需参考时见 git 提交 `c18e34e`。
 - `frontend/`：Next.js 15、React 19、Tailwind v4、Base UI/shadcn。
 - `docs/`：产品设计、实施计划、验证记录与发布说明（`docs/releases/`）。

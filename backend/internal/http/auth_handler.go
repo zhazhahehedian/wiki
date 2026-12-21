@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	authstore "github.com/zenith-wang/it-wiki/backend/internal/auth"
 	"github.com/zenith-wang/it-wiki/backend/internal/domain"
 	"github.com/zenith-wang/it-wiki/backend/internal/domain/ports"
@@ -105,7 +106,8 @@ func NewAuthHandler(config AuthHandlerConfig, flow AuthFlow, sessions ports.Sess
 func (h *AuthHandler) FrontendOrigin() string {
 	return h.frontendOrigin
 }
-func (h *AuthHandler) Start(w http.ResponseWriter, r *http.Request) {
+func (h *AuthHandler) Start(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	if h.disabled {
 		http.NotFound(w, r)
 		return
@@ -130,7 +132,8 @@ func (h *AuthHandler) Start(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, destination.String(), http.StatusFound)
 }
 
-func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
+func (h *AuthHandler) Callback(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	if h.disabled {
 		http.NotFound(w, r)
 		return
@@ -161,7 +164,8 @@ func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, h.frontendRedirect, http.StatusFound)
 }
 
-func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
+func (h *AuthHandler) Me(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := CurrentUserFromContext(r.Context())
 	if !ok {
 		writeUnauthenticated(w, r)
@@ -170,7 +174,8 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, user)
 }
 
-func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
+func (h *AuthHandler) Logout(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	cookie, err := r.Cookie(SessionCookieName)
 	if err == nil && cookie.Value != "" {
 		if revokeErr := h.sessions.Revoke(r.Context(), cookie.Value); revokeErr != nil && !errors.Is(revokeErr, authstore.ErrSessionNotFound) {

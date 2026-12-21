@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/pressly/goose/v3"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
@@ -30,6 +31,7 @@ import (
 )
 
 func main() {
+	gin.SetMode(gin.ReleaseMode)
 	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "[fatal] %v\n", err)
 		os.Exit(1)

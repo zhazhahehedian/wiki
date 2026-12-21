@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/zenith-wang/it-wiki/backend/internal/logx"
 )
 
 const CodeInternalError = "internal_error"
@@ -42,7 +42,7 @@ type envelopeBody struct {
 }
 
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
-	reqID := middleware.GetReqID(r.Context())
+	reqID := logx.RequestID(r.Context())
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
 		slog.Error("request failed", "request_id", reqID, "error_type", fmt.Sprintf("%T", err))

@@ -14,15 +14,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	k "github.com/zenith-wang/it-wiki/backend/internal/knowledge"
 )
 
+func knowledgeRouter(t *testing.T, h *KnowledgeHandler) http.Handler {
+	t.Helper()
+	auth := newTestAuthHandler(t, &fakeAuthFlow{}, &fakeSessionStore{}, fakeUserResolver{})
+	return NewCapabilityHubRouter(Handlers{Auth: auth, Knowledge: h})
+}
+
 type auditedSearchRepo struct {
 	k.Repository
-	status string
-	count  int
-	ids    []string
+	requestID string
+	status    string
+	count     int
+	ids       []string
 }
 
 func (*auditedSearchRepo) Authenticate(context.Context, []byte) (k.Principal, error) {
@@ -43,8 +49,8 @@ func (*auditedSearchRepo) LexicalSearch(context.Context, []string, []string, int
 func (*auditedSearchRepo) Recheck(_ context.Context, _ k.Principal, _ []string, m []k.Match) ([]k.Match, error) {
 	return m, nil
 }
-func (r *auditedSearchRepo) Audit(_ context.Context, _ k.Principal, ids []string, _ string, status string, count int, _ time.Duration) error {
-	r.ids, r.status, r.count = ids, status, count
+func (r *auditedSearchRepo) Audit(_ context.Context, _ k.Principal, ids []string, requestID string, status string, count int, _ time.Duration) error {
+	r.ids, r.status, r.count, r.requestID = ids, status, count, requestID
 	return nil
 }
 
@@ -64,21 +70,25 @@ func (fixtureEmbedder) Embed(_ context.Context, in []string) ([][]float32, error
 // count and the canonical, deduplicated knowledge base IDs.
 func TestKnowledgeSearchAuditMatchesResponse(t *testing.T) {
 	repo := &auditedSearchRepo{}
-	h := NewKnowledgeHandler(k.New(repo, nil, fixtureEmbedder{}, 0.5))
+	router := knowledgeRouter(t, NewKnowledgeHandler(k.New(repo, nil, fixtureEmbedder{}, 0.5)))
 	search := func(body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/knowledge/search", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer kh_"+strings.Repeat("a", 43))
 		rec := httptest.NewRecorder()
-		h.MachineSearch(rec, req)
+		router.ServeHTTP(rec, req)
 		return rec
 	}
 	id := "0000000A-0000-0000-0000-000000000001"
 	rec := search(`{"knowledge_base_ids":["` + id + `","` + strings.ToLower(id) + `"],"query":"q"}`)
 	var body struct {
-		Matches []k.Match `json:"matches"`
+		RequestID string    `json:"request_id"`
+		Matches   []k.Match `json:"matches"`
 	}
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
 		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if body.RequestID == "" || repo.requestID != body.RequestID || rec.Header().Get("X-Request-Id") != body.RequestID {
+		t.Fatal("request ID differs between audit, response and header")
 	}
 	if repo.status != "ok" || repo.count != len(body.Matches) || len(body.Matches) != 1 || !reflect.DeepEqual(repo.ids, []string{strings.ToLower(id)}) {
 		t.Fatal("audit disagrees with response", repo.status, repo.count, repo.ids, len(body.Matches))
@@ -132,7 +142,7 @@ func TestImageHTTPValidatesMetadataAndRechecksBeforeWriting(t *testing.T) {
 			req := httptest.NewRequest("GET", "/api/v1/knowledge/images/test", nil)
 			req.Header.Set("Authorization", "Bearer kh_"+strings.Repeat("a", 43))
 			w := httptest.NewRecorder()
-			NewKnowledgeHandler(s).MachineImage(w, req)
+			knowledgeRouter(t, NewKnowledgeHandler(s)).ServeHTTP(w, req)
 			if w.Code != tc.status || repo.checks != tc.checks {
 				t.Fatal(w.Code, repo.checks)
 			}
@@ -165,8 +175,7 @@ func TestMachineImageAcceptsSignedURLAndRejectsBadAuth(t *testing.T) {
 	s.PublicBaseURL = "https://hub.example.com"
 	s.ImageSigningKey = k.DeriveImageSigningKey("secret")
 	h := NewKnowledgeHandler(s)
-	r := chi.NewRouter()
-	r.Get("/api/v1/knowledge/images/{id}", h.MachineImage)
+	r := knowledgeRouter(t, h)
 
 	signed := s.FormatImageURL(k.Principal{ApplicationID: appID, CredentialID: credID}, "v1", imgID)
 	parsed, err := url.Parse(signed)
