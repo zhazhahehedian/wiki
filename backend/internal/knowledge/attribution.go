@@ -211,15 +211,23 @@ func factors(t *RetrievalTrace, info RetrievalInfo) []string {
 }
 
 // Trace executes a single authorized search. Only explicit suite runs persist this result.
-func (s *Service) Trace(ctx context.Context, p Principal, kb string, c EvalCase, top int) (EvalTraceResponse, error) {
-	return s.traceCase(ctx, p, kb, c, top, false)
+func (s *Service) Trace(ctx context.Context, p Principal, kb string, c EvalCase, top int, judge bool) (EvalTraceResponse, error) {
+	if judge {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+	}
+	return s.traceCase(ctx, p, kb, c, top, false, judge)
 }
-func (s *Service) traceCase(ctx context.Context, p Principal, kb string, c EvalCase, top int, background bool) (EvalTraceResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+func (s *Service) traceCase(parent context.Context, p Principal, kb string, c EvalCase, top int, background, judge bool) (EvalTraceResponse, error) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	var result EvalTraceResponse
 	if err := s.Repo.AuthorizeManage(ctx, p, kb); err != nil {
 		return result, err
+	}
+	if judge && s.Judge == nil {
+		return result, ErrJudgeNotConfigured
 	}
 	req := SearchRequest{KBIDs: []string{kb}, Query: c.Query, TopK: top}
 	if err := ValidateSearch(&req); err != nil || c.ExpectedLine < 0 {
@@ -262,21 +270,25 @@ func (s *Service) traceCase(ctx context.Context, p Principal, kb string, c EvalC
 	// including excerpts that were rejected by reranking. This prevents a
 	// revoked principal from seeing stage-trace data via the TOCTOU window
 	// between the initial AuthorizeManage check and the Recheck call below.
-	if e := s.Repo.AuthorizeManage(ctx, p, kb); e != nil {
-		return result, e
+	refs := make([]Match, 0, len(docs))
+	for _, m := range docs {
+		refs = append(refs, m)
 	}
-	if len(docs) > 0 {
-		refs := make([]Match, 0, len(docs))
-		for _, m := range docs {
-			refs = append(refs, m)
+	recheck := func(ctx context.Context) error {
+		if e := s.Repo.AuthorizeManage(ctx, p, kb); e != nil || len(refs) == 0 {
+			return e
 		}
 		live, e := s.Repo.Recheck(ctx, p, req.KBIDs, refs)
 		if e != nil {
-			return result, e
+			return e
 		}
 		if len(live) != len(refs) {
-			return result, ErrConflict
+			return ErrConflict
 		}
+		return nil
+	}
+	if e := recheck(ctx); e != nil {
+		return result, e
 	}
 	cause, summary := classify(c, &t, info, s.minScore, err != nil)
 	if cause != "traced" {
@@ -298,6 +310,18 @@ func (s *Service) traceCase(ctx context.Context, p Principal, kb string, c EvalC
 	t.originalVector, t.rewrittenVector = nil, nil
 	result.EvalDiagnosis = EvalDiagnosis{PrimaryCause: cause, Summary: summary, ContributingFactors: factors(&t, info), Matches: t.FinalMatches,
 		StageTrace: t, RetrievalInfo: info, DurationMS: time.Since(start).Milliseconds()}
+	if judge {
+		if e := s.Judge.evaluate(parent, c.Query, &result.EvalDiagnosis); e != nil {
+			return EvalTraceResponse{}, e
+		}
+		// A grant or an active version may have changed during upstream calls.
+		if result.Judge.Status != "skipped" {
+			if e := recheck(parent); e != nil {
+				return EvalTraceResponse{}, e
+			}
+		}
+		result.DurationMS = time.Since(start).Milliseconds()
+	}
 	return result, nil
 }
 

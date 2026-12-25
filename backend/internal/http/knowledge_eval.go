@@ -77,6 +77,13 @@ func readEvalJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, op
 	}
 	return true
 }
+func (h *KnowledgeHandler) EvalCapabilities(c *gin.Context) {
+	if _, ok := knowledgeUser(c.Writer, c.Request); !ok {
+		return
+	}
+	WriteJSON(c.Writer, http.StatusOK, map[string]bool{"judge": h.service.Judge != nil})
+}
+
 func (h *KnowledgeHandler) EvalSuites(c *gin.Context) {
 	w, r := c.Writer, c.Request
 	p, ok := knowledgeUser(w, r)
@@ -134,12 +141,13 @@ func (h *KnowledgeHandler) EvalRuns(c *gin.Context) {
 		return
 	}
 	in := struct {
-		TopK int `json:"top_k"`
+		TopK  int  `json:"top_k"`
+		Judge bool `json:"judge"`
 	}{TopK: 5}
 	if !readEvalJSON(w, r, &in, 4096, true) {
 		return
 	}
-	v, e := h.service.QueueEval(ctx, p, id, in.TopK)
+	v, e := h.service.QueueEval(ctx, p, id, in.TopK, in.Judge)
 	if e != nil {
 		knowledgeError(w, r, e)
 		return
@@ -163,6 +171,7 @@ func (h *KnowledgeHandler) EvalTrace(c *gin.Context) {
 	}
 	var in struct {
 		Query            string   `json:"query"`
+		Judge            bool     `json:"judge"`
 		TopK             int      `json:"top_k"`
 		ExpectedTitle    string   `json:"expected_title"`
 		ExpectedEvidence []string `json:"expected_evidence"`
@@ -176,6 +185,6 @@ func (h *KnowledgeHandler) EvalTrace(c *gin.Context) {
 	}
 	testCase := k.EvalCase{Query: in.Query, ExpectedTitle: in.ExpectedTitle, ExpectedEvidence: in.ExpectedEvidence, ExpectedLine: in.ExpectedLine,
 		ExpectedHeading: in.ExpectedHeading, RequireFirst: in.RequireFirst, NoAnswer: in.NoAnswer}
-	v, e := h.service.Trace(r.Context(), p, c.Param("id"), testCase, in.TopK)
+	v, e := h.service.Trace(r.Context(), p, c.Param("id"), testCase, in.TopK, in.Judge)
 	knowledgeResult(w, r, v, e)
 }

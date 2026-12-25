@@ -6,7 +6,7 @@
 
 网页登录后创建凭证，服务端绑定当前用户的飞书 OAuth 账号，不能指定其他账号。名称必填，有效期必填、最长 365 天；UI 默认 30 天。完整随机密钥 `chp_…` 只在创建响应返回一次，数据库只存 SHA-256 摘要、非敏感前缀和元信息。将其保存在 CI secret / 环境变量，不能写入仓库。
 
-权限可分别选择 `capabilities:read`、`capabilities:write`、`capabilities:submit`；凭证不会扩大账号现有 Owner/Admin 或可见范围权限。管理凭证的接口只接受登录 Session，并保留 Origin/CSRF：
+发布权限可分别选择 `capabilities:read`、`capabilities:write`、`capabilities:submit`。另可选择 `knowledge:search` 通过 [MCP 接入](agent-access.md)检索本人可读的知识库。凭证不会扩大账号现有 Owner/Admin 或可见范围权限。管理凭证的接口只接受登录 Session，并保留 Origin/CSRF。
 
 账号被授予 Reviewer 后，发布 API 凭证仍不能使用审核员专属的待审材料读取权限，也不能通过、驳回或管理审核资格。全平台审核与自审在站内登录后完成；`submit` 只提交审核。
 

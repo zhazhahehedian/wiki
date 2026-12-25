@@ -12,6 +12,7 @@ const EvalQueue = "knowledge_eval"
 
 type EvalJob struct {
 	RunID string `json:"run_id"`
+	Judge bool   `json:"judge,omitempty"`
 }
 
 func (EvalJob) Kind() string { return "knowledge_eval_run_v1" }
@@ -26,7 +27,12 @@ type EvalWorker struct {
 	Service *Service
 }
 
-func (*EvalWorker) Timeout(*river.Job[EvalJob]) time.Duration { return 15 * time.Minute }
+func (*EvalWorker) Timeout(j *river.Job[EvalJob]) time.Duration {
+	if j.Args.Judge {
+		return 30 * time.Minute
+	}
+	return 15 * time.Minute
+}
 func (w *EvalWorker) Work(ctx context.Context, j *river.Job[EvalJob]) error {
 	err := w.Service.executeEval(ctx, j.Args.RunID)
 	if err == nil {
@@ -42,6 +48,10 @@ func (w *EvalWorker) Work(ctx context.Context, j *river.Job[EvalJob]) error {
 		code = "timeout"
 	case errors.Is(err, ErrNotReady):
 		code = "knowledge_not_ready"
+	case errors.Is(err, ErrJudgeLogprobsUnsupported):
+		code = ErrJudgeLogprobsUnsupported.Error()
+	case errors.Is(err, errJudgePreflight):
+		code = errJudgePreflight.Error()
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -50,8 +60,12 @@ func (w *EvalWorker) Work(ctx context.Context, j *river.Job[EvalJob]) error {
 	w.Service.Repo.FailEvalRun(cleanup, j.Args.RunID, code) //nolint:errcheck
 	return errors.New(code)
 }
-func (s *Service) QueueEval(ctx context.Context, p Principal, suite string, top int) (EvalRunSummary, error) {
-	return s.Repo.CreateEvalRun(ctx, p, suite, EvalRunSummary{TopK: top, MinScore: s.minScore, EmbedModel: s.embed.Model(), OptimizerModel: s.OptimizerModel})
+func (s *Service) QueueEval(ctx context.Context, p Principal, suite string, top int, judge bool) (EvalRunSummary, error) {
+	config := EvalRunSummary{TopK: top, MinScore: s.minScore, EmbedModel: s.embed.Model(), OptimizerModel: s.OptimizerModel, JudgeEnabled: judge}
+	if judge && s.Judge != nil {
+		config.JudgeModel, config.JudgePromptVersion = s.Judge.model, JudgePromptVersion
+	}
+	return s.Repo.CreateEvalRun(ctx, p, suite, config)
 }
 func (s *Service) executeEval(ctx context.Context, id string) error {
 	work, err := s.Repo.StartEvalRun(ctx, id)
@@ -69,12 +83,21 @@ func (s *Service) executeEval(ctx context.Context, id string) error {
 	if s.minScore != run.MinScore || s.embed.Model() != run.EmbedModel || s.OptimizerModel != run.OptimizerModel {
 		return ErrNotReady
 	}
+	if run.JudgeEnabled {
+		if s.Judge == nil || s.Judge.model != run.JudgeModel || JudgePromptVersion != run.JudgePromptVersion {
+			return ErrNotReady
+		}
+		if err := s.Judge.preflight(ctx); err != nil {
+			return err
+		}
+	}
+	var metrics judgeMetrics
 	var positives, hits, citations, negatives, falsePositives int
 	for i, c := range work.Cases {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		trace, err := s.traceCase(ctx, p, run.KBID, c, run.TopK, true)
+		trace, err := s.traceCase(ctx, p, run.KBID, c, run.TopK, true, run.JudgeEnabled)
 		if err != nil {
 			return err
 		}
@@ -83,6 +106,7 @@ func (s *Service) executeEval(ctx context.Context, id string) error {
 			run.PassedCases++
 		}
 		run.CauseBreakdown[trace.PrimaryCause]++
+		metrics.record(&run, trace.Judge)
 		if c.NoAnswer {
 			negatives++
 			if len(trace.Matches) > 0 {

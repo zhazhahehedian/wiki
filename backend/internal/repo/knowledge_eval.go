@@ -192,6 +192,15 @@ func evalRunSummary(ctx context.Context, q *g.Queries, id uuid.UUID) (k.EvalRunS
 	e = json.Unmarshal(row, &out)
 	return out, e
 }
+
+// The 0026 JSON array remains valid for pending jobs and unjudged runs.
+type judgedInputs struct {
+	Cases         []k.EvalCase `json:"cases"`
+	Judge         bool         `json:"judge"`
+	Model         string       `json:"judge_model"`
+	PromptVersion string       `json:"judge_prompt_version"`
+}
+
 func (r *KnowledgeRepository) CreateEvalRun(ctx context.Context, p k.Principal, id string, config k.EvalRunSummary) (out k.EvalRunSummary, err error) {
 	err = r.mutate(ctx, func(q *g.Queries, tx pgx.Tx) error {
 		s, e := managedSuite(ctx, q, p, id)
@@ -204,6 +213,9 @@ func (r *KnowledgeRepository) CreateEvalRun(ctx context.Context, p k.Principal, 
 		if config.TopK < 1 || config.TopK > 20 {
 			return k.ErrInvalid
 		}
+		if config.JudgeEnabled && (config.JudgeModel == "" || config.JudgePromptVersion == "") {
+			return k.ErrJudgeNotConfigured
+		}
 		cases, e := evalCases(ctx, q, s.ID)
 		if e != nil {
 			return e
@@ -211,12 +223,17 @@ func (r *KnowledgeRepository) CreateEvalRun(ctx context.Context, p k.Principal, 
 		if len(cases) == 0 {
 			return k.ErrInvalid
 		}
-		raw, e := json.Marshal(cases)
+		var inputs any = cases
+		if config.JudgeEnabled {
+			inputs = judgedInputs{Cases: cases, Judge: true, Model: config.JudgeModel, PromptVersion: config.JudgePromptVersion}
+		}
+		raw, e := json.Marshal(inputs)
 		if e != nil {
 			return e
 		}
 		run, e := q.EvalInsertRun(ctx, g.EvalInsertRunParams{SuiteID: s.ID, KbID: s.KbID, TriggeredBy: ku(p.UserID), TopK: int32(config.TopK), MinScore: config.MinScore, EmbedModel: config.EmbedModel,
-			OptimizerModel: config.OptimizerModel, TotalCases: int32(len(cases)), Inputs: raw})
+			OptimizerModel: config.OptimizerModel, TotalCases: int32(len(cases)), Inputs: raw,
+			JudgeEnabled: config.JudgeEnabled, JudgeModel: config.JudgeModel, JudgePromptVersion: config.JudgePromptVersion})
 		if errors.Is(e, pgx.ErrNoRows) {
 			return k.ErrConflict
 		}
@@ -226,7 +243,7 @@ func (r *KnowledgeRepository) CreateEvalRun(ctx context.Context, p k.Principal, 
 		if r.EvalQueue == nil {
 			return k.ErrUnavailable
 		}
-		job, e := r.EvalQueue.InsertTx(ctx, tx, k.EvalJob{RunID: run.String()}, nil)
+		job, e := r.EvalQueue.InsertTx(ctx, tx, k.EvalJob{RunID: run.String(), Judge: config.JudgeEnabled}, nil)
 		if e != nil {
 			return e
 		}
@@ -308,8 +325,20 @@ func (r *KnowledgeRepository) StartEvalRun(ctx context.Context, id string) (out 
 	}
 	out.TriggeredBy = row.TriggeredBy.String()
 	out.Run = k.EvalRunSummary{ID: id, KBID: row.KbID.String(), SuiteID: row.SuiteID.String(), TopK: int(row.TopK), MinScore: row.MinScore, EmbedModel: row.EmbedModel,
-		OptimizerModel: row.OptimizerModel, CauseBreakdown: map[string]int{}, Status: "running"}
-	e = json.Unmarshal(row.Inputs, &out.Cases)
+		OptimizerModel: row.OptimizerModel, CauseBreakdown: map[string]int{}, Status: "running",
+		JudgeEnabled: row.JudgeEnabled, JudgeModel: row.JudgeModel, JudgePromptVersion: row.JudgePromptVersion, VerdictBreakdown: map[string]int{}}
+	if row.JudgeEnabled {
+		var frozen judgedInputs
+		if e = json.Unmarshal(row.Inputs, &frozen); e != nil {
+			return out, e
+		}
+		if !frozen.Judge || frozen.Model != row.JudgeModel || frozen.PromptVersion != row.JudgePromptVersion {
+			return out, k.ErrNotReady
+		}
+		out.Cases = frozen.Cases
+	} else {
+		e = json.Unmarshal(row.Inputs, &out.Cases)
+	}
 	out.Run.TotalCases = len(out.Cases)
 	return out, e
 }
@@ -332,7 +361,13 @@ func (r *KnowledgeRepository) SaveEvalResult(ctx context.Context, p k.Principal,
 		if e != nil {
 			return e
 		}
+		verdicts, e := json.Marshal(run.VerdictBreakdown)
+		if e != nil {
+			return e
+		}
 		n, e := q.EvalUpdateProgress(ctx, g.EvalUpdateProgressParams{ID: ku(run.ID), NextStatus: run.Status, Terminal: terminal, ErrorCode: run.ErrorCode,
+			AvgContextRelevance: run.AvgContextRelevance, ContextPrecision: run.ContextPrecision, SufficiencyRate: run.SufficiencyRate,
+			JudgeAgreementRate: run.JudgeAgreementRate, JudgeErrorCount: int32(run.VerdictBreakdown["error"]), VerdictBreakdown: verdicts,
 			PassedCases: int32(run.PassedCases), RecallAtK: run.RecallAtK, CitationAccuracy: run.CitationAccuracy, NoAnswerFpRate: run.NoAnswerFPRate, CauseBreakdown: counts})
 		if e == nil && n != 1 {
 			return k.ErrConflict

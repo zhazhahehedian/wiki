@@ -44,7 +44,8 @@ func (r *KnowledgeRepository) AuthorizedImage(ctx context.Context, p k.Principal
 		return k.StoredImage{}, ke(err)
 	}
 	active := row.VersionID.String() == ks(row.ActiveVersionID)
-	if v.app {
+	// External image links, including personal MCP links, are active-only.
+	if v.app || p.CredentialID != "" {
 		if versionID != "" || !active {
 			return k.StoredImage{}, k.ErrNotFound
 		}

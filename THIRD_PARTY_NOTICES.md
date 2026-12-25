@@ -1,5 +1,18 @@
 # Third-Party Notices
 
+## Agent access
+
+The backend uses the following modules for MCP transport and input validation. The linked files reproduce the licenses from the modules pinned in [go.mod](backend/go.mod).
+
+| Module | Version | License |
+|---|---|---|
+| [modelcontextprotocol/go-sdk](https://github.com/modelcontextprotocol/go-sdk/tree/v1.9.1) | v1.9.1 | [Apache-2.0 and remaining MIT contributions, per upstream transition notice](backend/third_party/mcp/LICENSE.go-sdk) |
+| [google/jsonschema-go](https://github.com/google/jsonschema-go) | v0.4.3 | [MIT](backend/third_party/mcp/LICENSE.jsonschema-go) |
+| [segmentio/encoding](https://github.com/segmentio/encoding) | v0.5.4 | [MIT](backend/third_party/mcp/LICENSE.encoding) |
+| [segmentio/asm](https://github.com/segmentio/asm) | v1.2.1 | [MIT No Attribution](backend/third_party/mcp/LICENSE.asm) |
+| [yosida95/uritemplate](https://github.com/yosida95/uritemplate) | v3.0.2 | [BSD-3-Clause](backend/third_party/mcp/LICENSE.uritemplate) |
+| [golang.org/x/oauth2](https://pkg.go.dev/golang.org/x/oauth2) and [golang.org/x/time](https://pkg.go.dev/golang.org/x/time) | v0.35.0 and v0.15.0 | [BSD-3-Clause](backend/third_party/mcp/LICENSE.go-x) |
+
 ## LiveAgent
 
 - Project: LiveAgent

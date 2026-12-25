@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/zenith-wang/it-wiki/backend/internal/agentaccess"
 )
 
 type Handlers struct {
@@ -18,6 +19,7 @@ type Handlers struct {
 	SkillBuilder *SkillBuilderHandler
 	Directory    *DirectoryHandler
 	Publishing   *PublishingHandler
+	AgentAudit   agentaccess.Auditor
 }
 
 // NewPlatformRouter exposes only the active Capability Hub surface.
@@ -57,6 +59,9 @@ func newRouter(h Handlers) http.Handler {
 
 	r.GET("/healthz", healthz)
 	r.GET("/api/healthz", healthz)
+	if h.AgentAudit != nil && h.Publishing != nil && h.Registry != nil {
+		r.POST("/mcp", agentAccess(h))
+	}
 
 	// Model streams are bounded by playground.StreamTimeout in the service.
 	streams := r.Group("/api/v1", h.Auth.Middleware)
@@ -148,6 +153,7 @@ func registerKnowledgeRoutes(r *gin.RouterGroup, h *KnowledgeHandler) {
 	r.POST("/documents/:id/retry", h.Retry)
 	r.GET("/versions/:versionID", h.Preview)
 	r.GET("/versions/:versionID/images/:id", h.VersionImage)
+	r.GET("/eval-capabilities", h.EvalCapabilities)
 	r.GET("/bases/:id/eval-suites", h.EvalSuites)
 	r.POST("/bases/:id/eval-suites", h.EvalSuites)
 	r.GET("/eval-suites/:suiteID", h.EvalSuite)

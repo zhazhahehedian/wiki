@@ -46,6 +46,33 @@ func TestKnowledgeRejectsPartialVisionConfiguration(t *testing.T) {
 	}
 }
 
+func TestKnowledgeJudgeConfiguration(t *testing.T) {
+	for _, key := range []string{"KNOWLEDGE_JUDGE_BASE_URL", "KNOWLEDGE_JUDGE_API_KEY", "KNOWLEDGE_JUDGE_MODEL", "KNOWLEDGE_JUDGE_CONCURRENCY"} {
+		t.Setenv(key, "")
+	}
+	if judge, err := buildKnowledgeJudge(); err != nil || judge != nil {
+		t.Fatal("unconfigured judge should be disabled")
+	}
+	t.Setenv("KNOWLEDGE_JUDGE_BASE_URL", "https://judge.test/v1")
+	t.Setenv("KNOWLEDGE_JUDGE_MODEL", "fixture")
+	if _, err := buildKnowledgeJudge(); err == nil {
+		t.Fatal("partial judge configuration accepted")
+	}
+	t.Setenv("KNOWLEDGE_JUDGE_API_KEY", "fixture")
+	for _, value := range []string{"", "1", "8"} {
+		t.Setenv("KNOWLEDGE_JUDGE_CONCURRENCY", value)
+		if judge, err := buildKnowledgeJudge(); err != nil || judge == nil {
+			t.Fatal(value, err)
+		}
+	}
+	for _, value := range []string{"bad", "0", "9"} {
+		t.Setenv("KNOWLEDGE_JUDGE_CONCURRENCY", value)
+		if _, err := buildKnowledgeJudge(); err == nil {
+			t.Fatal("invalid concurrency accepted", value)
+		}
+	}
+}
+
 func TestKnowledgeRejectsInvalidScoreConfiguration(t *testing.T) {
 	for _, key := range []string{"EMBEDDING_MODEL", "EMBEDDING_BASE_URL", "EMBEDDING_API_KEY"} {
 		t.Setenv(key, "")

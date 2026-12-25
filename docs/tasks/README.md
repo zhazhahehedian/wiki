@@ -25,6 +25,6 @@
 ## 约束提醒
 
 - 执行任何任务前必须先阅读根目录 [AGENTS.md](../../AGENTS.md) 与 [CLAUDE.md](../../CLAUDE.md)。
-- 严禁修改已提交的旧迁移；新 schema 变更一律按当前最大迁移号递增（当前已用至 `0024`，见 `backend/internal/repo/migrations/`）。
+- 严禁修改已提交的旧迁移。新 schema 变更按 `backend/internal/repo/migrations/` 中的实际最大迁移号递增。
 - sqlc 输入改动后必须重新执行 `sqlc generate`，禁止手改 `backend/internal/repo/generated/`。
 - 多张任务卡若都涉及数据库迁移，**认领时确认实际最新迁移号**，避免并行任务抢占同一编号。

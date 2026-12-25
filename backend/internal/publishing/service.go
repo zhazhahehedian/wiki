@@ -20,7 +20,7 @@ var (
 	ErrForbidden       = errors.New("publishing scope denied")
 	ErrNotFound        = errors.New("publishing credential not found")
 )
-var Scopes = []string{"capabilities:read", "capabilities:write", "capabilities:submit"}
+var Scopes = []string{"capabilities:read", "capabilities:write", "capabilities:submit", "knowledge:search"}
 
 type Credential struct {
 	ID         string     `json:"id"`
@@ -88,11 +88,7 @@ func (s *Service) Revoke(ctx context.Context, user, id string) error {
 	return s.repo.Revoke(ctx, user, id)
 }
 func (s *Service) Authenticate(ctx context.Context, token, scope string) (Principal, error) {
-	if !strings.HasPrefix(token, "chp_") || len(token) != 47 {
-		return Principal{}, ErrUnauthenticated
-	}
-	hash := sha256.Sum256([]byte(token))
-	p, e := s.repo.Authenticate(ctx, hash[:])
+	p, e := s.AuthenticateCredential(ctx, token)
 	if e != nil {
 		return Principal{}, e
 	}
@@ -100,4 +96,14 @@ func (s *Service) Authenticate(ctx context.Context, token, scope string) (Princi
 		return Principal{}, ErrForbidden
 	}
 	return p, nil
+}
+
+// AuthenticateCredential authenticates the caller only. Multi-tool transports
+// must enforce the returned scopes separately for each exposed operation.
+func (s *Service) AuthenticateCredential(ctx context.Context, token string) (Principal, error) {
+	if !strings.HasPrefix(token, "chp_") || len(token) != 47 {
+		return Principal{}, ErrUnauthenticated
+	}
+	hash := sha256.Sum256([]byte(token))
+	return s.repo.Authenticate(ctx, hash[:])
 }

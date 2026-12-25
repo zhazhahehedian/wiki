@@ -5,7 +5,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPublishingCredential, listPublishingCredentials, revokePublishingCredential, publishingScopes, type PublishingScope } from "@/lib/api/publishing";
 import { Field, fieldClass, primaryClass, secondaryClass, RegistryError } from "./registry-shared";
 
-const labels:Record<PublishingScope,string> = {"capabilities:read":"读取能力与下载", "capabilities:write":"创建、更新、上传和新版本草稿", "capabilities:submit":"提交审核"};
+const labels: Record<PublishingScope, string> = {
+  "capabilities:read": "读取能力与下载",
+  "knowledge:search": "通过 MCP 检索我可读的知识库",
+  "capabilities:write": "创建、更新、上传和新版本草稿",
+  "capabilities:submit": "提交审核",
+};
 export function PublishingCredentials() {
   const client=useQueryClient();
   const query=useQuery({queryKey:["publishing","credentials"],queryFn:({signal})=>listPublishingCredentials(signal)});

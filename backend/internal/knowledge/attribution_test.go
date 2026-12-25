@@ -3,9 +3,12 @@ package knowledge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -82,7 +85,7 @@ func TestAttributionPipeline(t *testing.T) {
 			case "execution_error":
 				embed.malformed = true
 			}
-			got, err := s.Trace(context.Background(), Principal{UserID: "owner"}, kb, c, top)
+			got, err := s.Trace(context.Background(), Principal{UserID: "owner"}, kb, c, top, false)
 			if err != nil || got.PrimaryCause != want || got.Summary == "" {
 				t.Fatalf("want %s: %+v %v", want, got, err)
 			}
@@ -123,13 +126,18 @@ func TestTraceAndSearchUseSameRetrieval(t *testing.T) {
 	r := &attributionRepo{hybridRepo: &hybridRepo{vector: []Match{m}, lexical: []Match{m}}}
 	e := &testEmbed{}
 	s := New(r, nil, e, 0.5)
+	var calls atomic.Int32
+	s.Judge = fixtureJudge(t, 2, func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte(judgeResponse))
+	})
 	s.Optimizer = &fixtureOptimizer{rewrite: "境内住宿费用办理", scores: []float32{0.9}}
 	in := question()
 	plain, info, err := s.Search(context.Background(), Principal{}, in)
 	if err != nil || r.probes != 0 || len(e.texts) != 2 {
 		t.Fatal(err, r.probes, e.texts)
 	}
-	trace, err := s.Trace(context.Background(), Principal{}, in.KBIDs[0], EvalCase{Query: in.Query}, in.TopK)
+	trace, err := s.Trace(context.Background(), Principal{}, in.KBIDs[0], EvalCase{Query: in.Query}, in.TopK, false)
 	if err != nil || r.probes != 0 || len(e.texts) != 4 || trace.RetrievalInfo.Rewrite != info.Rewrite || len(trace.StageTrace.RewrittenVectorCandidates) != 1 {
 		t.Fatal(err, trace)
 	}
@@ -144,6 +152,107 @@ func TestTraceAndSearchUseSameRetrieval(t *testing.T) {
 	}{plain, info})
 	if strings.Contains(string(raw), "stage_trace") || strings.Contains(string(raw), "original_query") {
 		t.Fatal(string(raw))
+	}
+	if calls.Load() != 0 || trace.Judge != nil {
+		t.Fatal("ordinary search must never judge")
+	}
+	r.errorOnRecheck = ErrForbidden
+	if _, err = s.Trace(context.Background(), Principal{}, in.KBIDs[0], EvalCase{Query: in.Query}, in.TopK, true); !errors.Is(err, ErrForbidden) || calls.Load() != 0 {
+		t.Fatal("unauthorized data passed to judge", err, calls.Load())
+	}
+}
+
+func TestJudgeVerdictMatrix(t *testing.T) {
+	for _, tc := range []struct {
+		cause           string
+		score           float64
+		verdict, factor string
+	}{
+		{"passed", 3.5, "agree", ""},
+		{"passed", 3.49, "semantic_insufficient", "judge_insufficient"},
+		{"target_evidence_missing_in_chunks", 4, "label_suspect", "judge_label_suspect"},
+		{"target_evidence_missing_in_chunks", 3, "agree", ""},
+		{"false_positive_vector_too_loose", 5, "label_suspect", "judge_label_suspect"},
+		{"false_positive_rerank_overconfident", 1, "agree", ""},
+		{"traced", 5, "judge_only", ""},
+		{"traced", 1, "judge_only", ""},
+	} {
+		if verdict, factor := judgeVerdict(tc.cause, tc.score); verdict != tc.verdict || factor != tc.factor {
+			t.Fatal(tc, verdict, factor)
+		}
+	}
+}
+
+type revokingJudgeRepo struct {
+	*attributionRepo
+	revoked atomic.Bool
+}
+
+func (r *revokingJudgeRepo) AuthorizeManage(context.Context, Principal, string) error {
+	if r.revoked.Load() {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func TestJudgeTraceRejectsRevocationDuringScoring(t *testing.T) {
+	in := question()
+	r := &revokingJudgeRepo{attributionRepo: &attributionRepo{hybridRepo: &hybridRepo{
+		vector: []Match{{ChunkID: "c", VersionID: "v", DocumentID: "d", Content: "private"}},
+	}}}
+	s := New(r, nil, &testEmbed{}, 0.5)
+	s.Judge = fixtureJudge(t, 1, func(w http.ResponseWriter, _ *http.Request) {
+		r.revoked.Store(true)
+		_, _ = w.Write([]byte(judgeResponse))
+	})
+	got, err := s.Trace(context.Background(), Principal{UserID: "owner"}, in.KBIDs[0], EvalCase{Query: in.Query}, 1, true)
+	if !errors.Is(err, ErrForbidden) || got.Judge != nil || len(got.Matches) > 0 || len(got.StageTrace.OriginalVectorCandidates) > 0 {
+		t.Fatal("trace returned data after revocation", err)
+	}
+}
+
+func TestJudgePreservesBatchRules(t *testing.T) {
+	in := question()
+	r := &attributionRepo{hybridRepo: &hybridRepo{}}
+	s := New(r, nil, &testEmbed{}, .5)
+	var calls atomic.Int32
+	var response atomic.Value
+	response.Store(strings.Replace(judgeResponse, `"4"`, `"2"`, 1))
+	s.Judge = fixtureJudge(t, 2, func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte(response.Load().(string)))
+	})
+	trace := func(c EvalCase) EvalTraceResponse {
+		t.Helper()
+		got, err := s.traceCase(context.Background(), Principal{UserID: "owner"}, in.KBIDs[0], c, in.TopK, true, true)
+		if err != nil || got.Judge == nil {
+			t.Fatal(err, got)
+		}
+		return got
+	}
+	c := EvalCase{Query: in.Query}
+	for _, noAnswer := range []bool{true, false} {
+		sample := c
+		sample.NoAnswer = noAnswer
+		got := trace(sample)
+		if got.Judge.Verdict != "skipped" || *got.Passed != noAnswer || calls.Load() != 0 {
+			t.Fatal(got)
+		}
+	}
+	r.vector = []Match{{ChunkID: "c", VersionID: "v", DocumentID: "d", Content: "报销"}}
+	got := trace(c)
+	if got.PrimaryCause != "passed" || !*got.Passed || got.Judge.Verdict != "semantic_insufficient" || !slices.Contains(got.ContributingFactors, "judge_insufficient") {
+		t.Fatal(got)
+	}
+	response.Store(judgeResponse)
+	got = trace(EvalCase{Query: in.Query, NoAnswer: true})
+	if got.PrimaryCause != "false_positive_vector_too_loose" || *got.Passed || got.Judge.Verdict != "label_suspect" || !slices.Contains(got.ContributingFactors, "judge_label_suspect") {
+		t.Fatal(got)
+	}
+	response.Store(strings.Replace(judgeResponse, `"4"`, `"n/a"`, 1))
+	got = trace(c)
+	if got.PrimaryCause != "passed" || !*got.Passed || got.Judge.Status != "error" || got.Judge.Sufficiency.Status != "invalid" || len(got.ContributingFactors) > 0 {
+		t.Fatal(got)
 	}
 }
 func TestEvalRewriteReasons(t *testing.T) {

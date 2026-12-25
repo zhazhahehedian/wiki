@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -22,8 +21,7 @@ type KnowledgeHandler struct{ service *k.Service }
 func NewKnowledgeHandler(s *k.Service) *KnowledgeHandler                { return &KnowledgeHandler{s} }
 func (h *KnowledgeHandler) WithDirectory(d registry.SelectionValidator) { h.service.Directory = d }
 
-// knowledgeFailure is the public form of a knowledge error; its code is also
-// the search audit status.
+// knowledgeFailure is the public form of a knowledge error.
 type knowledgeFailure struct {
 	status        int
 	code, message string
@@ -41,6 +39,10 @@ func classifyKnowledge(e error) knowledgeFailure {
 		return knowledgeFailure{404, "knowledge_not_found", "知识资源不存在"}
 	case errors.Is(e, k.ErrConflict):
 		return knowledgeFailure{409, "knowledge_conflict", "版本或共享条件不满足，请刷新检查"}
+	case errors.Is(e, k.ErrJudgeNotConfigured):
+		return knowledgeFailure{409, "judge_not_configured", "尚未配置 G-Eval 裁判，请联系管理员"}
+	case errors.Is(e, k.ErrJudgeLogprobsUnsupported):
+		return knowledgeFailure{502, "judge_logprobs_unsupported", "裁判模型未返回评分所需的 token 概率，请检查模型配置"}
 	case errors.Is(e, k.ErrNotReady):
 		return knowledgeFailure{409, "knowledge_not_ready", "知识库尚无可检索版本，请检查文档处理状态与索引配置"}
 	case errors.Is(e, k.ErrLimited):
@@ -216,7 +218,7 @@ func (h *KnowledgeHandler) MachineImage(c *gin.Context) {
 	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 		p, err = h.machinePrincipal(r)
 	} else if q := r.URL.Query(); q.Get("sig") != "" {
-		p, err = h.service.VerifyImageSignature(c.Param("id"), q.Get("app"), q.Get("cred"), q.Get("exp"), q.Get("sig"))
+		p, err = h.service.VerifyExternalImageSignature(c.Param("id"), q.Get("app"), q.Get("user"), q.Get("cred"), q.Get("exp"), q.Get("sig"))
 	} else {
 		err = k.ErrUnauthenticated
 	}
@@ -246,31 +248,11 @@ func (h *KnowledgeHandler) image(w http.ResponseWriter, r *http.Request, p k.Pri
 	}
 }
 func (h *KnowledgeHandler) search(w http.ResponseWriter, r *http.Request, p k.Principal) {
-	start := time.Now()
 	var in k.SearchRequest
 	if !knowledgeJSON(w, r, &in) {
 		return
 	}
-	// Normalized once here so the audit stores canonical, deduplicated IDs.
-	var out []k.Match
-	var info k.RetrievalInfo
-	e := k.ValidateSearch(&in)
-	if e != nil {
-		in.KBIDs = nil
-	} else {
-		out, info, e = h.service.Search(r.Context(), p, in)
-	}
-	status := "ok"
-	if e != nil {
-		status = classifyKnowledge(e).code
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	// The audit records exactly the outcome returned below; a result that
-	// cannot be audited is withheld.
-	if auditErr := h.service.Repo.Audit(ctx, p, in.KBIDs, logx.RequestID(r.Context()), status, len(out), time.Since(start)); auditErr != nil && e == nil {
-		e = k.ErrUnavailable
-	}
+	out, info, e := h.service.SearchWithAudit(r.Context(), p, &in, logx.RequestID(r.Context()))
 	knowledgeResult(w, r, map[string]any{"request_id": logx.RequestID(r.Context()), "matches": out, "retrieval": info}, e)
 }
 func (h *KnowledgeHandler) Audit(c *gin.Context) {

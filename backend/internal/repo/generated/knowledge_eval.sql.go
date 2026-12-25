@@ -137,21 +137,25 @@ func (q *Queries) EvalHistory(ctx context.Context, suiteID uuid.UUID) ([]json.Ra
 }
 
 const evalInsertRun = `-- name: EvalInsertRun :one
-INSERT INTO knowledge_eval_runs(suite_id,kb_id,triggered_by,top_k,min_score,embed_model,optimizer_model,total_cases,inputs)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+INSERT INTO knowledge_eval_runs(suite_id,kb_id,triggered_by,top_k,min_score,embed_model,optimizer_model,total_cases,inputs,
+    judge_enabled,judge_model,judge_prompt_version)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 ON CONFLICT (suite_id) WHERE status IN ('pending','running') DO NOTHING RETURNING id
 `
 
 type EvalInsertRunParams struct {
-	SuiteID        uuid.UUID       `json:"suite_id"`
-	KbID           uuid.UUID       `json:"kb_id"`
-	TriggeredBy    uuid.UUID       `json:"triggered_by"`
-	TopK           int32           `json:"top_k"`
-	MinScore       float32         `json:"min_score"`
-	EmbedModel     string          `json:"embed_model"`
-	OptimizerModel string          `json:"optimizer_model"`
-	TotalCases     int32           `json:"total_cases"`
-	Inputs         json.RawMessage `json:"inputs"`
+	SuiteID            uuid.UUID       `json:"suite_id"`
+	KbID               uuid.UUID       `json:"kb_id"`
+	TriggeredBy        uuid.UUID       `json:"triggered_by"`
+	TopK               int32           `json:"top_k"`
+	MinScore           float32         `json:"min_score"`
+	EmbedModel         string          `json:"embed_model"`
+	OptimizerModel     string          `json:"optimizer_model"`
+	TotalCases         int32           `json:"total_cases"`
+	Inputs             json.RawMessage `json:"inputs"`
+	JudgeEnabled       bool            `json:"judge_enabled"`
+	JudgeModel         string          `json:"judge_model"`
+	JudgePromptVersion string          `json:"judge_prompt_version"`
 }
 
 func (q *Queries) EvalInsertRun(ctx context.Context, arg EvalInsertRunParams) (uuid.UUID, error) {
@@ -165,6 +169,9 @@ func (q *Queries) EvalInsertRun(ctx context.Context, arg EvalInsertRunParams) (u
 		arg.OptimizerModel,
 		arg.TotalCases,
 		arg.Inputs,
+		arg.JudgeEnabled,
+		arg.JudgeModel,
+		arg.JudgePromptVersion,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -323,18 +330,22 @@ func (q *Queries) EvalSaveCase(ctx context.Context, arg EvalSaveCaseParams) (uui
 const evalStartRun = `-- name: EvalStartRun :one
 UPDATE knowledge_eval_runs SET status='running',started_at=now() WHERE knowledge_eval_runs.id=$1 AND status='pending'
 AND EXISTS (SELECT 1 FROM knowledge_eval_suites s WHERE s.id=knowledge_eval_runs.suite_id AND s.deleted_at IS NULL)
-RETURNING kb_id,suite_id,triggered_by,top_k,min_score,embed_model,optimizer_model,inputs
+RETURNING kb_id,suite_id,triggered_by,top_k,min_score,embed_model,optimizer_model,inputs,
+    judge_enabled,judge_model,judge_prompt_version
 `
 
 type EvalStartRunRow struct {
-	KbID           uuid.UUID       `json:"kb_id"`
-	SuiteID        uuid.UUID       `json:"suite_id"`
-	TriggeredBy    uuid.UUID       `json:"triggered_by"`
-	TopK           int32           `json:"top_k"`
-	MinScore       float32         `json:"min_score"`
-	EmbedModel     string          `json:"embed_model"`
-	OptimizerModel string          `json:"optimizer_model"`
-	Inputs         json.RawMessage `json:"inputs"`
+	KbID               uuid.UUID       `json:"kb_id"`
+	SuiteID            uuid.UUID       `json:"suite_id"`
+	TriggeredBy        uuid.UUID       `json:"triggered_by"`
+	TopK               int32           `json:"top_k"`
+	MinScore           float32         `json:"min_score"`
+	EmbedModel         string          `json:"embed_model"`
+	OptimizerModel     string          `json:"optimizer_model"`
+	Inputs             json.RawMessage `json:"inputs"`
+	JudgeEnabled       bool            `json:"judge_enabled"`
+	JudgeModel         string          `json:"judge_model"`
+	JudgePromptVersion string          `json:"judge_prompt_version"`
 }
 
 func (q *Queries) EvalStartRun(ctx context.Context, id uuid.UUID) (EvalStartRunRow, error) {
@@ -349,13 +360,16 @@ func (q *Queries) EvalStartRun(ctx context.Context, id uuid.UUID) (EvalStartRunR
 		&i.EmbedModel,
 		&i.OptimizerModel,
 		&i.Inputs,
+		&i.JudgeEnabled,
+		&i.JudgeModel,
+		&i.JudgePromptVersion,
 	)
 	return i, err
 }
 
 const evalStoreResult = `-- name: EvalStoreResult :exec
-INSERT INTO knowledge_eval_run_cases(run_id,seq,case_id,case_snapshot,passed,primary_cause,contributing_factors,summary,retrieval_info,stage_trace,matches,duration_ms)
-SELECT $1::uuid,r.seq,c.id,r.case_snapshot,r.passed,r.primary_cause,r.contributing_factors,r.summary,r.retrieval_info,r.stage_trace,r.matches,r.duration_ms
+INSERT INTO knowledge_eval_run_cases(run_id,seq,case_id,case_snapshot,passed,primary_cause,contributing_factors,summary,retrieval_info,stage_trace,matches,duration_ms,judge)
+SELECT $1::uuid,r.seq,c.id,r.case_snapshot,r.passed,r.primary_cause,r.contributing_factors,r.summary,r.retrieval_info,r.stage_trace,r.matches,r.duration_ms,r.judge
 FROM jsonb_populate_record(NULL::knowledge_eval_run_cases,$2::jsonb - 'id') AS r
 LEFT JOIN knowledge_eval_cases c ON c.id=r.case_id AND c.suite_id=$3::uuid
 `
@@ -426,19 +440,29 @@ func (q *Queries) EvalSummaries(ctx context.Context, arg EvalSummariesParams) ([
 const evalUpdateProgress = `-- name: EvalUpdateProgress :execrows
 UPDATE knowledge_eval_runs SET status=$7,finished_at=CASE WHEN $8::boolean THEN now() ELSE NULL END,
 error_code=$9,passed_cases=$2,recall_at_k=$3,
-citation_accuracy=$4,no_answer_fp_rate=$5,cause_breakdown=$6,inputs=CASE WHEN $8 THEN '[]'::jsonb ELSE inputs END WHERE id=$1 AND status='running'
+citation_accuracy=$4,no_answer_fp_rate=$5,cause_breakdown=$6,
+avg_context_relevance=$10,context_precision=$11,
+sufficiency_rate=$12,judge_agreement_rate=$13,
+judge_error_count=$14,verdict_breakdown=$15,
+inputs=CASE WHEN $8 THEN '[]'::jsonb ELSE inputs END WHERE id=$1 AND status='running'
 `
 
 type EvalUpdateProgressParams struct {
-	ID               uuid.UUID       `json:"id"`
-	PassedCases      int32           `json:"passed_cases"`
-	RecallAtK        float64         `json:"recall_at_k"`
-	CitationAccuracy float64         `json:"citation_accuracy"`
-	NoAnswerFpRate   float64         `json:"no_answer_fp_rate"`
-	CauseBreakdown   json.RawMessage `json:"cause_breakdown"`
-	NextStatus       string          `json:"next_status"`
-	Terminal         bool            `json:"terminal"`
-	ErrorCode        string          `json:"error_code"`
+	ID                  uuid.UUID       `json:"id"`
+	PassedCases         int32           `json:"passed_cases"`
+	RecallAtK           float64         `json:"recall_at_k"`
+	CitationAccuracy    float64         `json:"citation_accuracy"`
+	NoAnswerFpRate      float64         `json:"no_answer_fp_rate"`
+	CauseBreakdown      json.RawMessage `json:"cause_breakdown"`
+	NextStatus          string          `json:"next_status"`
+	Terminal            bool            `json:"terminal"`
+	ErrorCode           string          `json:"error_code"`
+	AvgContextRelevance *float64        `json:"avg_context_relevance"`
+	ContextPrecision    *float64        `json:"context_precision"`
+	SufficiencyRate     *float64        `json:"sufficiency_rate"`
+	JudgeAgreementRate  *float64        `json:"judge_agreement_rate"`
+	JudgeErrorCount     int32           `json:"judge_error_count"`
+	VerdictBreakdown    json.RawMessage `json:"verdict_breakdown"`
 }
 
 func (q *Queries) EvalUpdateProgress(ctx context.Context, arg EvalUpdateProgressParams) (int64, error) {
@@ -452,6 +476,12 @@ func (q *Queries) EvalUpdateProgress(ctx context.Context, arg EvalUpdateProgress
 		arg.NextStatus,
 		arg.Terminal,
 		arg.ErrorCode,
+		arg.AvgContextRelevance,
+		arg.ContextPrecision,
+		arg.SufficiencyRate,
+		arg.JudgeAgreementRate,
+		arg.JudgeErrorCount,
+		arg.VerdictBreakdown,
 	)
 	if err != nil {
 		return 0, err

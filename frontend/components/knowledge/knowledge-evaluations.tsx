@@ -26,7 +26,7 @@ import {
   type EvalCaseInput,
   type EvalRunCase,
   type EvalSuiteDetail,
-  type EvalTraceResponse,
+  type EvalTraceRequest,
 } from "@/lib/api/knowledge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,7 @@ import {
   CauseBadge,
   causeInfo,
 } from "./eval-attribution-inspector";
+import { JudgeMetrics, JudgeToggle, verdictInfo } from "./eval-judge";
 import { ErrorMessage, errorText, useKnowledgeBases } from "./shared";
 
 interface RawImportCase {
@@ -116,7 +117,8 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
   const [selectedSuiteID, setSelectedSuiteID] = useState("");
   const [selectedRunID, setSelectedRunID] = useState("");
   const [compareRunID, setCompareRunID] = useState("");
-  const [causeFilter, setCauseFilter] = useState("");
+  const [filter, setFilter] = useState<{ kind: "cause" | "verdict"; code: string } | null>(null);
+  const [judgeRun, setJudgeRun] = useState(false);
   const [inspectedCase, setInspectedCase] = useState<EvalRunCase | null>(null);
 
   // Suite create / edit modal state
@@ -135,9 +137,15 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
   const [traceEvidence, setTraceEvidence] = useState("");
   const [traceNoAnswer, setTraceNoAnswer] = useState(false);
   const [traceTopK, setTraceTopK] = useState(5);
-  const [traceResult, setTraceResult] = useState<EvalTraceResponse | null>(
-    null,
-  );
+  const [judgeTrace, setJudgeTrace] = useState(false);
+
+  const capabilities = useQuery({
+    queryKey: ["knowledge", "eval-capabilities"],
+    queryFn: ({ signal }) => knowledge.evalCapabilities(signal),
+    enabled: !!base?.manage,
+    retry: false,
+  });
+  const canJudge = capabilities.data?.judge === true && !capabilities.isError;
 
   const suites = useQuery({
     queryKey: ["knowledge", "eval-suites", id],
@@ -223,6 +231,8 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
       setImportError("");
       setSelectedSuiteID(saved.id);
       setSelectedRunID("");
+      setFilter(null);
+      setJudgeRun(false);
       await invalidateEval();
     },
     onError: (e) => setImportError(errorText(e)),
@@ -234,36 +244,28 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
       toast.success("评测集已删除");
       setSelectedSuiteID("");
       setSelectedRunID("");
+      setFilter(null);
+      setJudgeRun(false);
       await invalidateEval();
     },
     onError: (e) => toast.error(`删除失败：${errorText(e)}`),
   });
 
   const startRun = useMutation({
-    mutationFn: (suiteID: string) => knowledge.startEvalRun(suiteID, 5),
+    mutationFn: (suiteID: string) => knowledge.startEvalRun(suiteID, 5, canJudge && judgeRun),
     onSuccess: async (run) => {
       toast.success("评测任务已入队，正在执行全链路检索归因");
       setSelectedRunID(run.id);
-      setCauseFilter("");
+      setFilter(null);
       await invalidateEval();
     },
     onError: (e) => toast.error(`发起评测失败：${errorText(e)}`),
   });
 
   const runLiveTrace = useMutation({
-    mutationFn: () =>
-      knowledge.evalTrace(id, {
-        query: traceQuery.trim(),
-        top_k: traceTopK,
-        expected_title: traceTitle.trim() || undefined,
-        expected_evidence: traceEvidence
-          .split(/[,，\n]/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        no_answer: traceNoAnswer,
-      }),
-    onSuccess: (res) => setTraceResult(res),
+    mutationFn: (input: EvalTraceRequest) => knowledge.evalTrace(id, input),
   });
+  const traceResult = runLiveTrace.data;
 
   function openCreateDialog() {
     setSuiteName("");
@@ -335,9 +337,15 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
 
   const currentRun = runDetail.data?.run;
   const runCases = runDetail.data?.cases ?? [];
-  const filteredCases = causeFilter
-    ? runCases.filter((c) => c.primary_cause === causeFilter)
+  const filteredCases = filter
+    ? runCases.filter((c) =>
+        (filter.kind === "cause" ? c.primary_cause : c.judge?.verdict) === filter.code,
+      )
     : runCases;
+
+  const verdictEntries = Object.entries(currentRun?.verdict_breakdown ?? {})
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1]);
 
   const causeEntries = useMemo(() => {
     const breakdown = currentRun?.cause_breakdown ?? {};
@@ -401,7 +409,7 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
       <header className="hub-dot-surface rounded-2xl border border-slate-200/80 bg-white px-6 py-5 shadow-2xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
                 检索评测与全链路归因
               </h1>
@@ -470,7 +478,17 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
             className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6"
             onSubmit={(e) => {
               e.preventDefault();
-              runLiveTrace.mutate();
+              runLiveTrace.mutate({
+                query: traceQuery.trim(),
+                top_k: traceTopK,
+                expected_title: traceTitle.trim() || undefined,
+                expected_evidence: traceEvidence
+                  .split(/[,，\n]/)
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+                no_answer: traceNoAnswer,
+                judge: (canJudge && judgeTrace) || undefined,
+              });
             }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -538,7 +556,10 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
               </div>
             </div>
             <ErrorMessage error={runLiveTrace.error} />
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-3">
+              {canJudge && (
+                <JudgeToggle checked={judgeTrace} onChange={setJudgeTrace} disabled={runLiveTrace.isPending} />
+              )}
               <Button
                 type="submit"
                 size="lg"
@@ -554,10 +575,11 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
             </div>
           </form>
 
-          {traceResult && (
+          {traceResult && runLiveTrace.variables && (
             <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
               <AttributionInspectorBody
-                query={traceQuery}
+                query={runLiveTrace.variables.query}
+                judge={traceResult.judge}
                 passed={traceResult.passed}
                 primaryCause={traceResult.primary_cause}
                 contributingFactors={traceResult.contributing_factors}
@@ -565,12 +587,9 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
                 retrievalInfo={traceResult.retrieval_info}
                 stageTrace={traceResult.stage_trace}
                 matches={traceResult.matches}
-                expectedTitle={traceTitle.trim() || undefined}
-                expectedEvidence={traceEvidence
-                  .split(/[,，\n]/)
-                  .map((s) => s.trim())
-                  .filter(Boolean)}
-                noAnswer={traceNoAnswer}
+                expectedTitle={runLiveTrace.variables.expected_title}
+                expectedEvidence={runLiveTrace.variables.expected_evidence}
+                noAnswer={runLiveTrace.variables.no_answer}
               />
             </div>
           )}
@@ -618,7 +637,8 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
                           setSelectedSuiteID(s.id);
                           setSelectedRunID("");
                           setCompareRunID("");
-                          setCauseFilter("");
+                          setFilter(null);
+                          setJudgeRun(false);
                         }}
                         className={cn(
                           "inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition",
@@ -659,18 +679,27 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
                       <Trash2 />
                       删除
                     </Button>
-                    <Button
-                      size="sm"
-                      disabled={startRun.isPending || isRunning}
-                      onClick={() => startRun.mutate(suiteDetail.data.id)}
-                    >
-                      {startRun.isPending || isRunning ? (
-                        <Loader2 className="animate-spin" />
-                      ) : (
-                        <Play />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canJudge && (
+                        <JudgeToggle
+                          checked={judgeRun}
+                          onChange={setJudgeRun}
+                          disabled={startRun.isPending || isRunning}
+                        />
                       )}
-                      {isRunning ? "评测执行中…" : "发起评测"}
-                    </Button>
+                      <Button
+                        size="sm"
+                        disabled={startRun.isPending || isRunning}
+                        onClick={() => startRun.mutate(suiteDetail.data.id)}
+                      >
+                        {startRun.isPending || isRunning ? (
+                          <Loader2 className="animate-spin" />
+                        ) : (
+                          <Play />
+                        )}
+                        {isRunning ? "评测执行中…" : "发起评测"}
+                      </Button>
+                    </div>
                   </div>
                 )}
               </section>
@@ -686,7 +715,7 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
                         value={activeRunID}
                         onValueChange={(v) => {
                           setSelectedRunID(v);
-                          setCauseFilter("");
+                          setFilter(null);
                         }}
                         options={runs.data.map((r, i) => ({
                           value: r.id,
@@ -745,14 +774,18 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
                   role="alert"
                   className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700"
                 >
-                  评测执行失败：{currentRun.error_code || "内部错误"}，请检查模型配置或稍后重新发起。
+                  {currentRun.error_code === "judge_logprobs_unsupported"
+                    ? "裁判模型未返回 logprobs。请使用支持返回候选分数概率的模型并重新发起评测。"
+                    : currentRun.error_code === "judge_preflight_failed"
+                      ? "裁判预检失败。请检查模型配置及服务状态后重新发起评测。"
+                      : `评测执行失败：${currentRun.error_code || "内部错误"}，请检查模型配置或稍后重新发起。`}
                 </div>
               )}
 
               {/* KPI Grid */}
               {currentRun?.status === "completed" && (
                 <>
-                  <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <section className="grid gap-4 min-[360px]:grid-cols-2 lg:grid-cols-4">
                     <KpiCard
                       label="用例通过率"
                       value={`${currentRun.passed_cases} / ${currentRun.total_cases}`}
@@ -786,74 +819,30 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
                     />
                   </section>
 
-                  {/* Cause breakdown visual bar + filter pills */}
-                  {causeEntries.length > 0 && (
-                    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="text-sm font-semibold text-slate-900">
-                          归因分布（点击筛选用例）
-                        </h2>
-                        {causeFilter && (
-                          <button
-                            type="button"
-                            onClick={() => setCauseFilter("")}
-                            className="text-xs font-medium text-[#486484] hover:underline"
-                          >
-                            清除筛选（共 {runCases.length} 题）
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                        {causeEntries.map(([code, count]) => {
-                          const meta = causeInfo(code);
-                          const width =
-                            currentRun.total_cases > 0
-                              ? (count / currentRun.total_cases) * 100
-                              : 0;
-                          return (
-                            <div
-                              key={code}
-                              title={`${meta.label}: ${count}`}
-                              className={cn("h-full transition-all", meta.bar)}
-                              style={{ width: `${width}%` }}
-                            />
-                          );
-                        })}
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {causeEntries.map(([code, count]) => {
-                          const meta = causeInfo(code);
-                          const active = causeFilter === code;
-                          return (
-                            <button
-                              key={code}
-                              type="button"
-                              onClick={() =>
-                                setCauseFilter(active ? "" : code)
-                              }
-                              className={cn(
-                                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition",
-                                active
-                                  ? "border-[#486484] bg-[#486484] text-white"
-                                  : "border-slate-200 bg-slate-50/80 text-slate-700 hover:bg-slate-100",
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  "size-2 rounded-full",
-                                  active ? "bg-white" : meta.bar,
-                                )}
-                              />
-                              <span>{meta.label}</span>
-                              <span className="tabular-nums opacity-80">
-                                {count}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  )}
+                  {currentRun.judge_enabled && <JudgeMetrics run={currentRun} />}
+
+                  <div className={cn("grid gap-4", verdictEntries.length && "lg:grid-cols-2")}>
+                    {causeEntries.length > 0 && (
+                      <Breakdown
+                        title="归因分布"
+                        entries={causeEntries}
+                        info={causeInfo}
+                        total={runCases.length}
+                        selected={filter?.kind === "cause" ? filter.code : ""}
+                        select={(code) => setFilter(code ? { kind: "cause", code } : null)}
+                      />
+                    )}
+                    {verdictEntries.length > 0 && (
+                      <Breakdown
+                        title="G-Eval 结论分布"
+                        entries={verdictEntries}
+                        info={verdictInfo}
+                        total={runCases.length}
+                        selected={filter?.kind === "verdict" ? filter.code : ""}
+                        select={(code) => setFilter(code ? { kind: "verdict", code } : null)}
+                      />
+                    )}
+                  </div>
 
                   {/* Per-case attribution table */}
                   <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
@@ -924,6 +913,11 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
                             </div>
                             <div>
                               <CauseBadge code={c.primary_cause} />
+                              {c.judge && (
+                                <p className="mt-1.5 text-xs text-slate-600">
+                                  G-Eval · {verdictInfo(c.judge.verdict).label}
+                                </p>
+                              )}
                             </div>
                             <p className="line-clamp-2 text-xs leading-5 text-slate-600">
                               {c.summary || "—"}
@@ -1096,6 +1090,7 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
           inspectedCase
             ? {
                 query: inspectedCase.case_snapshot.query,
+                judge: inspectedCase.judge,
                 passed: inspectedCase.passed,
                 primaryCause: inspectedCase.primary_cause,
                 contributingFactors: inspectedCase.contributing_factors,
@@ -1112,6 +1107,73 @@ export function KnowledgeEvaluations({ id }: { id: string }) {
         }
       />
     </div>
+  );
+}
+
+function Breakdown({
+  title,
+  entries,
+  info,
+  total,
+  selected,
+  select,
+}: {
+  title: string;
+  entries: [string, number][];
+  info: (code: string) => { label: string; bar: string };
+  total: number;
+  selected: string;
+  select: (code: string) => void;
+}) {
+  return (
+    <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-900">{title}（点击筛选用例）</h2>
+        {selected && (
+          <button
+            type="button"
+            onClick={() => select("")}
+            className="text-xs font-medium text-[#486484] hover:underline"
+          >
+            清除筛选（共 {total} 题）
+          </button>
+        )}
+      </div>
+      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+        {entries.map(([code, count]) => (
+          <div
+            key={code}
+            title={`${info(code).label}: ${count}`}
+            className={cn("h-full transition-all", info(code).bar)}
+            style={{ width: total > 0 ? pct(count / total) : 0 }}
+          />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {entries.map(([code, count]) => {
+          const meta = info(code);
+          const active = selected === code;
+          return (
+            <button
+              key={code}
+              type="button"
+              aria-pressed={active}
+              onClick={() => select(active ? "" : code)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition",
+                active
+                  ? "border-[#486484] bg-[#486484] text-white"
+                  : "border-slate-200 bg-slate-50/80 text-slate-700 hover:bg-slate-100",
+              )}
+            >
+              <span className={cn("size-2 rounded-full", active ? "bg-white" : meta.bar)} />
+              <span>{meta.label}</span>
+              <span className="tabular-nums opacity-80">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

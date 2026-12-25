@@ -1,5 +1,5 @@
 import { apiFetch } from "./client";
-export const publishingScopes = ["capabilities:read", "capabilities:write", "capabilities:submit"] as const;
+export const publishingScopes = ["capabilities:read", "knowledge:search", "capabilities:write", "capabilities:submit"] as const;
 export type PublishingScope = typeof publishingScopes[number];
 export interface PublishingCredential {
   id: string; name: string; prefix: string; scopes: PublishingScope[]; expires_at: string;

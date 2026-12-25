@@ -15,6 +15,7 @@ import (
 
 type Querier interface {
 	AddCapabilityAllowlist(ctx context.Context, arg AddCapabilityAllowlistParams) error
+	AuditAgentAccess(ctx context.Context, arg AuditAgentAccessParams) error
 	AuthenticatePublishingCredential(ctx context.Context, tokenHash []byte) (AuthenticatePublishingCredentialRow, error)
 	BootstrapPlatformAdmin(ctx context.Context, openID string) error
 	BundleUploadComplete(ctx context.Context, arg BundleUploadCompleteParams) (CapabilityBundleUpload, error)
@@ -91,10 +92,11 @@ type Querier interface {
 	KnowledgeInsertImage(ctx context.Context, arg KnowledgeInsertImageParams) error
 	KnowledgeIssue(ctx context.Context, arg KnowledgeIssueParams) error
 	KnowledgeLatestCredential(ctx context.Context, applicationID uuid.UUID) (KnowledgeLatestCredentialRow, error)
-	KnowledgeListBases(ctx context.Context) ([]KnowledgeBase, error)
+	KnowledgeListBases(ctx context.Context) ([]KnowledgeListBasesRow, error)
 	KnowledgeLockApplication(ctx context.Context, id uuid.UUID) (KnowledgeLockApplicationRow, error)
 	KnowledgeLockBase(ctx context.Context, id uuid.UUID) (KnowledgeBase, error)
 	KnowledgeLockDocument(ctx context.Context, id uuid.UUID) (Document, error)
+	KnowledgePersonalCredentialCurrent(ctx context.Context, arg KnowledgePersonalCredentialCurrentParams) (bool, error)
 	KnowledgePreview(ctx context.Context, arg KnowledgePreviewParams) error
 	KnowledgeRetryDocument(ctx context.Context, arg KnowledgeRetryDocumentParams) (int64, error)
 	KnowledgeRevoke(ctx context.Context, applicationID uuid.UUID) error

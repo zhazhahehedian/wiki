@@ -56,6 +56,26 @@ func parseKnowledgeImageURLTTL(raw string) (time.Duration, error) {
 	return d, nil
 }
 
+func buildKnowledgeJudge() (*knowledge.JudgeModel, error) {
+	concurrency := 4
+	if raw := os.Getenv("KNOWLEDGE_JUDGE_CONCURRENCY"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > 8 {
+			return nil, fmt.Errorf("invalid KNOWLEDGE_JUDGE_CONCURRENCY (allowed 1 to 8)")
+		}
+		concurrency = v
+	}
+	base, key, model := os.Getenv("KNOWLEDGE_JUDGE_BASE_URL"), os.Getenv("KNOWLEDGE_JUDGE_API_KEY"), os.Getenv("KNOWLEDGE_JUDGE_MODEL")
+	if base == "" && key == "" && model == "" {
+		return nil, nil
+	}
+	judge, err := knowledge.NewJudgeModel(base, key, model, concurrency)
+	if err != nil {
+		return nil, fmt.Errorf("knowledge requires complete valid KNOWLEDGE_JUDGE configuration")
+	}
+	return judge, nil
+}
+
 // buildKnowledge validates all knowledge configuration. Without platform
 // embedding configuration the knowledge service is not wired at all and both
 // returned values are nil.
@@ -86,6 +106,10 @@ func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage, cfg *config
 			return nil, nil, fmt.Errorf("knowledge requires complete valid KNOWLEDGE_OPTIMIZER configuration")
 		}
 		optimizer = o
+	}
+	judge, err := buildKnowledgeJudge()
+	if err != nil {
+		return nil, nil, err
 	}
 	var vision knowledge.ImageDescriber
 	visionBase, visionKey, visionModel := os.Getenv("KNOWLEDGE_VISION_BASE_URL"), os.Getenv("KNOWLEDGE_VISION_API_KEY"), os.Getenv("KNOWLEDGE_VISION_MODEL")
@@ -149,6 +173,7 @@ func buildKnowledge(pool *pgxpool.Pool, storage ports.ObjectStorage, cfg *config
 	traffic.configure(s)
 	s.Optimizer = optimizer
 	s.OptimizerModel = optModel
+	s.Judge = judge
 	s.Vision = vision
 	s.PublicBaseURL = publicBaseURL
 	s.ImageSigningKey = knowledge.DeriveImageSigningKey(signingSecret)

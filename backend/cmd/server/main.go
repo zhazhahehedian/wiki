@@ -167,6 +167,7 @@ func run() error {
 		Registry:     httpx.NewRegistryHandler(registryService),
 		Directory:    directoryHandler,
 		Publishing:   httpx.NewPublishingHandler(publishing.New(repo.NewPublishingRepository(pool))),
+		AgentAudit:   repo.NewAgentAccessRepository(pool),
 		SkillBuilder: httpx.NewSkillBuilderHandler(skillbuilder.New(modelService, registryService)),
 	})
 

@@ -49,10 +49,19 @@ func (s *Service) imageURLTTL() time.Duration {
 	return DefaultImageURLTTL
 }
 
-func signImageAccess(key []byte, imageID, appID, credID string, exp int64) string {
+func signImageAccess(key []byte, imageID, subject, credID string, exp int64) string {
 	mac := hmac.New(sha256.New, key)
-	_, _ = fmt.Fprintf(mac, "v1|%s|%s|%s|%d", imageID, appID, credID, exp)
+	_, _ = fmt.Fprintf(mac, "v1|%s|%s|%s|%d", imageID, subject, credID, exp)
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// Preserve the original application signature format. A user signature
+// cannot be replayed as an application even when the two UUIDs coincide.
+func (p Principal) imageSubject() (param, id, subject string) {
+	if p.ApplicationID != "" {
+		return "app", p.ApplicationID, p.ApplicationID
+	}
+	return "user", p.UserID, "user:" + p.UserID
 }
 
 // FormatImageURL builds the external URL returned for one image. Machine search
@@ -61,13 +70,14 @@ func signImageAccess(key []byte, imageID, appID, credID string, exp int64) strin
 // enforcing real-time credential, grant, deletion and active-version checks.
 func (s *Service) FormatImageURL(p Principal, versionID, imageID string) string {
 	var path string
-	if p.ApplicationID != "" {
+	if p.ApplicationID != "" || p.CredentialID != "" {
 		path = "/api/v1/knowledge/images/" + imageID
 		if len(s.ImageSigningKey) > 0 && p.CredentialID != "" {
 			exp := s.clock().Add(s.imageURLTTL()).Unix()
-			sig := signImageAccess(s.ImageSigningKey, imageID, p.ApplicationID, p.CredentialID, exp)
-			path = fmt.Sprintf("%s?app=%s&cred=%s&exp=%d&sig=%s",
-				path, url.QueryEscape(p.ApplicationID), url.QueryEscape(p.CredentialID), exp, sig)
+			param, id, subject := p.imageSubject()
+			sig := signImageAccess(s.ImageSigningKey, imageID, subject, p.CredentialID, exp)
+			path = fmt.Sprintf("%s?%s=%s&cred=%s&exp=%d&sig=%s",
+				path, param, url.QueryEscape(id), url.QueryEscape(p.CredentialID), exp, sig)
 		}
 	} else {
 		path = "/api/v1/knowledge/versions/" + versionID + "/images/" + imageID
@@ -90,15 +100,21 @@ func (s *Service) decorateImageURLs(p Principal, versionID string, images []Matc
 // VerifyImageSignature validates a signed machine image preview URL and returns
 // the bound application/credential principal for real-time authorization checks.
 func (s *Service) VerifyImageSignature(imageID, appID, credID, expRaw, sig string) (Principal, error) {
-	if len(s.ImageSigningKey) == 0 || imageID == "" || appID == "" || credID == "" || expRaw == "" || sig == "" {
+	return s.VerifyExternalImageSignature(imageID, appID, "", credID, expRaw, sig)
+}
+
+// VerifyExternalImageSignature authenticates the link only. ReadImage still
+// checks the principal's live credential and current access before delivery.
+func (s *Service) VerifyExternalImageSignature(imageID, appID, userID, credID, expRaw, sig string) (Principal, error) {
+	if len(s.ImageSigningKey) == 0 || imageID == "" || (appID == "") == (userID == "") || credID == "" || expRaw == "" || sig == "" {
 		return Principal{}, ErrUnauthenticated
 	}
-	appUUID, err := uuid.Parse(appID)
-	if err != nil {
+	p := Principal{ApplicationID: appID, UserID: userID, CredentialID: credID}
+	_, id, subject := p.imageSubject()
+	if _, err := uuid.Parse(id); err != nil {
 		return Principal{}, ErrUnauthenticated
 	}
-	credUUID, err := uuid.Parse(credID)
-	if err != nil {
+	if _, err := uuid.Parse(credID); err != nil {
 		return Principal{}, ErrUnauthenticated
 	}
 	exp, err := strconv.ParseInt(expRaw, 10, 64)
@@ -113,12 +129,12 @@ func (s *Service) VerifyImageSignature(imageID, appID, credID, expRaw, sig strin
 	if err != nil {
 		return Principal{}, ErrUnauthenticated
 	}
-	expected := signImageAccess(s.ImageSigningKey, imageID, appUUID.String(), credUUID.String(), exp)
+	expected := signImageAccess(s.ImageSigningKey, imageID, subject, credID, exp)
 	expectedBytes, err := base64.RawURLEncoding.DecodeString(expected)
 	if err != nil || !hmac.Equal(provided, expectedBytes) {
 		return Principal{}, ErrUnauthenticated
 	}
-	return Principal{ApplicationID: appUUID.String(), CredentialID: credUUID.String()}, nil
+	return p, nil
 }
 
 // Image objects are private to this publish attempt. Repeated references share

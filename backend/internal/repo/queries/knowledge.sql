@@ -1,5 +1,8 @@
 -- name: KnowledgeListBases :many
-SELECT * FROM knowledge_bases WHERE deleted_at IS NULL ORDER BY created_at DESC;
+SELECT sqlc.embed(b), count(d.id) AS document_count
+FROM knowledge_bases b
+LEFT JOIN documents d ON d.kb_id=b.id AND d.deleted_at IS NULL
+WHERE b.deleted_at IS NULL GROUP BY b.id ORDER BY b.created_at DESC, b.id;
 
 -- name: KnowledgeGetBase :one
 SELECT * FROM knowledge_bases WHERE id=$1 AND deleted_at IS NULL;
@@ -125,6 +128,11 @@ WHERE c.digest=$1 AND c.revoked_at IS NULL AND c.expires_at>now() AND a.enabled;
 -- name: KnowledgeCredentialCurrent :one
 SELECT EXISTS(SELECT 1 FROM knowledge_credentials c JOIN knowledge_applications a ON a.id=c.application_id
 WHERE c.id=$1 AND c.application_id=$2 AND c.revoked_at IS NULL AND c.expires_at>now() AND a.enabled
+AND 'knowledge:search'=ANY(c.scopes))::boolean;
+
+-- name: KnowledgePersonalCredentialCurrent :one
+SELECT EXISTS(SELECT 1 FROM publishing_credentials c JOIN oauth_accounts a ON a.id=c.account_id
+WHERE c.id=$1 AND a.user_id=$2 AND a.provider='feishu' AND c.revoked_at IS NULL AND c.expires_at>now()
 AND 'knowledge:search'=ANY(c.scopes))::boolean;
 
 -- name: KnowledgeCredentialUsed :exec

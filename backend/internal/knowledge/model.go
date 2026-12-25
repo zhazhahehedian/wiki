@@ -28,17 +28,18 @@ type Principal struct {
 	CredentialID  string
 }
 type KB struct {
-	HasActive    bool     `json:"-"`
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Description  string   `json:"description"`
-	Visibility   string   `json:"visibility"`
-	Department   string   `json:"department"`
-	DepartmentID string   `json:"department_id"`
-	Members      []string `json:"members"`
-	Manage       bool     `json:"manage"`
-	Model        string   `json:"model"`
-	Dim          int      `json:"dim"`
+	DocumentCount int64    `json:"-"`
+	HasActive     bool     `json:"-"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Description   string   `json:"description"`
+	Visibility    string   `json:"visibility"`
+	Department    string   `json:"department"`
+	DepartmentID  string   `json:"department_id"`
+	Members       []string `json:"members"`
+	Manage        bool     `json:"manage"`
+	Model         string   `json:"model"`
+	Dim           int      `json:"dim"`
 }
 type Locator struct {
 	// ImageIndex identifies the source illustration across split transcription chunks.

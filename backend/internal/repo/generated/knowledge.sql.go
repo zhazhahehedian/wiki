@@ -617,35 +617,44 @@ func (q *Queries) KnowledgeLatestCredential(ctx context.Context, applicationID u
 }
 
 const knowledgeListBases = `-- name: KnowledgeListBases :many
-SELECT id, name, description, owner_id, embed_model, embed_dim, settings, created_at, updated_at, owner_user_id, visibility, department, members, application_shared, deleted_at, department_id FROM knowledge_bases WHERE deleted_at IS NULL ORDER BY created_at DESC
+SELECT b.id, b.name, b.description, b.owner_id, b.embed_model, b.embed_dim, b.settings, b.created_at, b.updated_at, b.owner_user_id, b.visibility, b.department, b.members, b.application_shared, b.deleted_at, b.department_id, count(d.id) AS document_count
+FROM knowledge_bases b
+LEFT JOIN documents d ON d.kb_id=b.id AND d.deleted_at IS NULL
+WHERE b.deleted_at IS NULL GROUP BY b.id ORDER BY b.created_at DESC, b.id
 `
 
-func (q *Queries) KnowledgeListBases(ctx context.Context) ([]KnowledgeBase, error) {
+type KnowledgeListBasesRow struct {
+	KnowledgeBase KnowledgeBase `json:"knowledge_base"`
+	DocumentCount int64         `json:"document_count"`
+}
+
+func (q *Queries) KnowledgeListBases(ctx context.Context) ([]KnowledgeListBasesRow, error) {
 	rows, err := q.db.Query(ctx, knowledgeListBases)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []KnowledgeBase{}
+	items := []KnowledgeListBasesRow{}
 	for rows.Next() {
-		var i KnowledgeBase
+		var i KnowledgeListBasesRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Description,
-			&i.OwnerID,
-			&i.EmbedModel,
-			&i.EmbedDim,
-			&i.Settings,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.OwnerUserID,
-			&i.Visibility,
-			&i.Department,
-			&i.Members,
-			&i.ApplicationShared,
-			&i.DeletedAt,
-			&i.DepartmentID,
+			&i.KnowledgeBase.ID,
+			&i.KnowledgeBase.Name,
+			&i.KnowledgeBase.Description,
+			&i.KnowledgeBase.OwnerID,
+			&i.KnowledgeBase.EmbedModel,
+			&i.KnowledgeBase.EmbedDim,
+			&i.KnowledgeBase.Settings,
+			&i.KnowledgeBase.CreatedAt,
+			&i.KnowledgeBase.UpdatedAt,
+			&i.KnowledgeBase.OwnerUserID,
+			&i.KnowledgeBase.Visibility,
+			&i.KnowledgeBase.Department,
+			&i.KnowledgeBase.Members,
+			&i.KnowledgeBase.ApplicationShared,
+			&i.KnowledgeBase.DeletedAt,
+			&i.KnowledgeBase.DepartmentID,
+			&i.DocumentCount,
 		); err != nil {
 			return nil, err
 		}
@@ -740,6 +749,24 @@ func (q *Queries) KnowledgeLockDocument(ctx context.Context, id uuid.UUID) (Docu
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const knowledgePersonalCredentialCurrent = `-- name: KnowledgePersonalCredentialCurrent :one
+SELECT EXISTS(SELECT 1 FROM publishing_credentials c JOIN oauth_accounts a ON a.id=c.account_id
+WHERE c.id=$1 AND a.user_id=$2 AND a.provider='feishu' AND c.revoked_at IS NULL AND c.expires_at>now()
+AND 'knowledge:search'=ANY(c.scopes))::boolean
+`
+
+type KnowledgePersonalCredentialCurrentParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) KnowledgePersonalCredentialCurrent(ctx context.Context, arg KnowledgePersonalCredentialCurrentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, knowledgePersonalCredentialCurrent, arg.ID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const knowledgePreview = `-- name: KnowledgePreview :exec

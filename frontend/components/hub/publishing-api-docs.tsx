@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AgentAccess } from "./agent-access";
 import { PublishingCredentials } from "./publishing-credentials";
 
 const mcp=`# BASE 使用后端地址；同域部署可使用站点地址
@@ -56,10 +57,11 @@ curl --fail-with-body -X PUT "$BASE/api/v1/open/capabilities/team-search" \\
 # Skill 新版本用 multipart 重新上传完整包；随后用新 revision/draft_version_id 提交。`;
 
 function Code({children}:{children:string}){return <pre className="overflow-x-auto rounded-lg bg-zinc-950 p-4 text-xs leading-6 text-zinc-100"><code>{children}</code></pre>}
-export function PublishingAPIDocs(){return <div className="mx-auto max-w-5xl space-y-8 pb-10">
-  <header><p className="text-xs font-medium tracking-wider text-blue-600">CAPABILITY HUB API</p><h1 className="mt-2 text-2xl font-semibold">接口文档与 API 凭证</h1><p className="mt-3 text-sm leading-6 text-zinc-500">从脚本或 CI 注册、更新和上传 MCP / Skill，提交至现有审核流程。API 使用绑定账号的权限；账号是 Owner 才能维护其能力，管理员继续在站内审核。</p><nav className="mt-4 flex flex-wrap gap-4 text-sm text-blue-700"><a href="#credentials">管理凭证</a><a href="#endpoints">接口一览</a><a href="#examples">调用示例</a><Link href="/hub/reviews">审核队列</Link></nav></header>
+export function PublishingAPIDocs(){return <div className="mx-auto max-w-5xl space-y-8 pb-10 [&_code]:wrap-anywhere">
+  <header><p className="text-xs font-medium tracking-wider text-blue-600">CAPABILITY HUB API</p><h1 className="mt-2 text-2xl font-semibold">接口文档与 API 凭证</h1><p className="mt-3 text-sm leading-6 text-zinc-500">通过 MCP 接入 Agent，或从脚本和 CI 注册、更新、提交 MCP / Skill。仅 Owner 可维护自己的能力，管理员在站内审核。</p><nav className="mt-4 flex flex-wrap gap-4 text-sm text-blue-700"><a href="#credentials">管理凭证</a><a href="#agent-access">MCP 接入</a><a href="#endpoints">接口一览</a><a href="#examples">调用示例</a><Link href="/hub/reviews">审核队列</Link></nav></header>
   <PublishingCredentials/>
-  <section id="endpoints" className="space-y-4"><h2 className="text-lg font-semibold">鉴权与接口</h2><p className="text-sm leading-6 text-zinc-600">请求头使用 <code>Authorization: Bearer &lt;API 凭证&gt;</code>。以下路径均以 <code>/api/v1/open/capabilities</code> 开头。凭证不能管理其他凭证、调用知识检索或审批上线；没有所需权限返回 403。撤销或过期后，新请求返回 401，已开始处理的请求可能完成。</p>
+  <AgentAccess/>
+  <section id="endpoints" className="space-y-4"><h2 className="text-lg font-semibold">发布 API 鉴权与接口</h2><p className="text-sm leading-6 text-zinc-600">请求头使用 <code>Authorization: Bearer &lt;API 凭证&gt;</code>。以下路径均以 <code>/api/v1/open/capabilities</code> 开头。个人凭证不能管理其他凭证或审批上线。缺少接口所需权限时返回 403。撤销或过期后，新请求返回 401，已开始处理的请求可能完成。</p>
     <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-3">方法 / 相对路径</th><th className="p-3">用途</th><th className="p-3">权限</th></tr></thead><tbody>{[
       ["GET /","分页列出自己的能力；q、type、status、department、limit（1–100）、offset","read"],
       ["GET /{slug}","详情、revision 和版本 ID；仍校验 Owner/Admin/上线可见范围","read"],

@@ -13,6 +13,20 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+type AgentAccessAudit struct {
+	ID            int64       `json:"id"`
+	PrincipalKind string      `json:"principal_kind"`
+	UserID        pgtype.UUID `json:"user_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+	CredentialID  uuid.UUID   `json:"credential_id"`
+	Tool          string      `json:"tool"`
+	RequestID     string      `json:"request_id"`
+	Status        int32       `json:"status"`
+	ResultCount   int32       `json:"result_count"`
+	DurationMs    int64       `json:"duration_ms"`
+	CreatedAt     time.Time   `json:"created_at"`
+}
+
 type AuditLog struct {
 	ID          uuid.UUID       `json:"id"`
 	ActorOpenID string          `json:"actor_open_id"`
@@ -200,27 +214,36 @@ type KnowledgeEvalCase struct {
 }
 
 type KnowledgeEvalRun struct {
-	ID               uuid.UUID          `json:"id"`
-	SuiteID          uuid.UUID          `json:"suite_id"`
-	KbID             uuid.UUID          `json:"kb_id"`
-	TriggeredBy      uuid.UUID          `json:"triggered_by"`
-	Status           string             `json:"status"`
-	TopK             int32              `json:"top_k"`
-	MinScore         float32            `json:"min_score"`
-	EmbedModel       string             `json:"embed_model"`
-	OptimizerModel   string             `json:"optimizer_model"`
-	TotalCases       int32              `json:"total_cases"`
-	PassedCases      int32              `json:"passed_cases"`
-	RecallAtK        float64            `json:"recall_at_k"`
-	CitationAccuracy float64            `json:"citation_accuracy"`
-	NoAnswerFpRate   float64            `json:"no_answer_fp_rate"`
-	CauseBreakdown   json.RawMessage    `json:"cause_breakdown"`
-	ErrorCode        string             `json:"error_code"`
-	StartedAt        pgtype.Timestamptz `json:"started_at"`
-	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
-	CreatedAt        time.Time          `json:"created_at"`
-	RiverJobID       *int64             `json:"river_job_id"`
-	Inputs           json.RawMessage    `json:"inputs"`
+	ID                  uuid.UUID          `json:"id"`
+	SuiteID             uuid.UUID          `json:"suite_id"`
+	KbID                uuid.UUID          `json:"kb_id"`
+	TriggeredBy         uuid.UUID          `json:"triggered_by"`
+	Status              string             `json:"status"`
+	TopK                int32              `json:"top_k"`
+	MinScore            float32            `json:"min_score"`
+	EmbedModel          string             `json:"embed_model"`
+	OptimizerModel      string             `json:"optimizer_model"`
+	TotalCases          int32              `json:"total_cases"`
+	PassedCases         int32              `json:"passed_cases"`
+	RecallAtK           float64            `json:"recall_at_k"`
+	CitationAccuracy    float64            `json:"citation_accuracy"`
+	NoAnswerFpRate      float64            `json:"no_answer_fp_rate"`
+	CauseBreakdown      json.RawMessage    `json:"cause_breakdown"`
+	ErrorCode           string             `json:"error_code"`
+	StartedAt           pgtype.Timestamptz `json:"started_at"`
+	FinishedAt          pgtype.Timestamptz `json:"finished_at"`
+	CreatedAt           time.Time          `json:"created_at"`
+	RiverJobID          *int64             `json:"river_job_id"`
+	Inputs              json.RawMessage    `json:"inputs"`
+	JudgeEnabled        bool               `json:"judge_enabled"`
+	JudgeModel          string             `json:"judge_model"`
+	JudgePromptVersion  string             `json:"judge_prompt_version"`
+	AvgContextRelevance *float64           `json:"avg_context_relevance"`
+	ContextPrecision    *float64           `json:"context_precision"`
+	SufficiencyRate     *float64           `json:"sufficiency_rate"`
+	JudgeAgreementRate  *float64           `json:"judge_agreement_rate"`
+	JudgeErrorCount     int32              `json:"judge_error_count"`
+	VerdictBreakdown    json.RawMessage    `json:"verdict_breakdown"`
 }
 
 type KnowledgeEvalRunCase struct {
@@ -237,27 +260,37 @@ type KnowledgeEvalRunCase struct {
 	Matches             json.RawMessage `json:"matches"`
 	DurationMs          int64           `json:"duration_ms"`
 	Seq                 int32           `json:"seq"`
+	Judge               []byte          `json:"judge"`
 }
 
 type KnowledgeEvalRunSummary struct {
-	ID               uuid.UUID          `json:"id"`
-	SuiteID          uuid.UUID          `json:"suite_id"`
-	KbID             uuid.UUID          `json:"kb_id"`
-	Status           string             `json:"status"`
-	TopK             int32              `json:"top_k"`
-	MinScore         float32            `json:"min_score"`
-	EmbedModel       string             `json:"embed_model"`
-	OptimizerModel   string             `json:"optimizer_model"`
-	TotalCases       int32              `json:"total_cases"`
-	PassedCases      int32              `json:"passed_cases"`
-	RecallAtK        float64            `json:"recall_at_k"`
-	CitationAccuracy float64            `json:"citation_accuracy"`
-	NoAnswerFpRate   float64            `json:"no_answer_fp_rate"`
-	CauseBreakdown   json.RawMessage    `json:"cause_breakdown"`
-	ErrorCode        string             `json:"error_code"`
-	StartedAt        pgtype.Timestamptz `json:"started_at"`
-	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
-	CreatedAt        time.Time          `json:"created_at"`
+	ID                  uuid.UUID          `json:"id"`
+	SuiteID             uuid.UUID          `json:"suite_id"`
+	KbID                uuid.UUID          `json:"kb_id"`
+	Status              string             `json:"status"`
+	TopK                int32              `json:"top_k"`
+	MinScore            float32            `json:"min_score"`
+	EmbedModel          string             `json:"embed_model"`
+	OptimizerModel      string             `json:"optimizer_model"`
+	TotalCases          int32              `json:"total_cases"`
+	PassedCases         int32              `json:"passed_cases"`
+	RecallAtK           float64            `json:"recall_at_k"`
+	CitationAccuracy    float64            `json:"citation_accuracy"`
+	NoAnswerFpRate      float64            `json:"no_answer_fp_rate"`
+	CauseBreakdown      json.RawMessage    `json:"cause_breakdown"`
+	ErrorCode           string             `json:"error_code"`
+	StartedAt           pgtype.Timestamptz `json:"started_at"`
+	FinishedAt          pgtype.Timestamptz `json:"finished_at"`
+	CreatedAt           time.Time          `json:"created_at"`
+	JudgeEnabled        bool               `json:"judge_enabled"`
+	JudgeModel          string             `json:"judge_model"`
+	JudgePromptVersion  string             `json:"judge_prompt_version"`
+	AvgContextRelevance *float64           `json:"avg_context_relevance"`
+	ContextPrecision    *float64           `json:"context_precision"`
+	SufficiencyRate     *float64           `json:"sufficiency_rate"`
+	JudgeAgreementRate  *float64           `json:"judge_agreement_rate"`
+	JudgeErrorCount     interface{}        `json:"judge_error_count"`
+	VerdictBreakdown    json.RawMessage    `json:"verdict_breakdown"`
 }
 
 type KnowledgeEvalSuite struct {

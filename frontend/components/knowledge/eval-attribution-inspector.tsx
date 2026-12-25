@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   locationLabel,
+  type EvalJudge,
   type EvalStageCandidate,
   type EvalTargetProbe,
   type Match,
@@ -30,6 +31,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { ImageGallery } from "./image-gallery";
+import { JudgePanel } from "./eval-judge";
 
 export const CAUSE_META: Record<
   string,
@@ -119,6 +121,8 @@ export const FACTOR_LABELS: Record<string, string> = {
   rerank_fallback: "重排模型降级",
   rerank_not_configured: "未配置重排模型",
   lexical_missed: "词项通道未命中目标块",
+  judge_insufficient: "裁判认为证据不充分",
+  judge_label_suspect: "裁判建议复核标注",
 };
 
 const toneClasses: Record<string, string> = {
@@ -160,6 +164,7 @@ export function CauseBadge({ code }: { code: string }) {
 
 export interface AttributionInspectorBodyProps {
   query: string;
+  judge?: EvalJudge | null;
   passed?: boolean;
   primaryCause: string;
   contributingFactors: string[];
@@ -175,6 +180,7 @@ export interface AttributionInspectorBodyProps {
 
 export function AttributionInspectorBody({
   query,
+  judge,
   passed,
   primaryCause,
   contributingFactors,
@@ -247,6 +253,8 @@ export function AttributionInspectorBody({
           </div>
         )}
       </div>
+
+      {judge && <JudgePanel judge={judge} matches={matches} />}
 
       {/* Target Chunk Database Probe */}
       {probe && <TargetProbeCard probe={probe} minScore={minScore} />}

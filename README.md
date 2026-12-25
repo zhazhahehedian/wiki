@@ -1,6 +1,6 @@
 # 能力中心（Capability Hub）
 
-公司内部「能力市场＋知识服务平台」，由 it-wiki 转向改造。平台不做 MCP 运行时网关，也不负责对话或回答生成。
+公司内部能力市场、知识服务与 Agent 接入平台，由 it-wiki 转向改造。当前支持外部 Agent 通过 [MCP](docs/agent-access.md) 使用平台自有服务。托管 Agent 运行时规划见 [Agent 底座设计](docs/specs/2026-12-22-agent-foundation-design.md)。
 
 - **注册与治理**：MCP / Skill 草稿、版本、审核 / 驳回 / 下线、不可变发布快照、可信部门与审计；消费者只看到授权上线内容。
 - **内部市场**：浏览授权上线的 Skill，下载安装，或复制为自己的草稿。
@@ -75,6 +75,7 @@ standalone 构建在 Linux/WSL 验证；Windows 可能在最终 symlink-copy 阶
 | --- | --- | --- |
 | 浏览器 | `/api/v1/capabilities`、`/api/v1/knowledge/bases` | 飞书登录后的 Session，写请求另验 Origin 和 CSRF Token |
 | 发布工具 | `/api/v1/open/capabilities` | Bearer 凭证，按读取、写入、提审分别校验权限 |
+| [Agent 客户端](docs/agent-access.md) | `POST /mcp` | 个人或知识库应用 Bearer 凭证，按主体与 scope 开放只读工具，限时 30 秒 |
 | 知识应用 | `/api/v1/knowledge/search`、`/api/v1/knowledge/images/:id` | 应用凭证，取图还支持短时签名链接 |
 
 处理器通过 `c.Request.Context()` 传递身份、请求 ID 和取消信号。普通请求默认限时 1 分钟，整包上传与合并校验为 3 分钟，包下载为 15 分钟。模型对话和 Skill 生成沿用服务层的 5 分钟时限。可从[路由测试](backend/internal/http/platform_router_test.go)、[流式请求与取消测试](backend/internal/http/skill_builder_handler_test.go)和[下载中断测试](backend/internal/http/registry_download_test.go)查看关键场景。

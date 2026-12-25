@@ -26,6 +26,8 @@ type Service struct {
 	}
 	Optimizer      QueryOptimizer
 	OptimizerModel string
+	// Judge is used only by explicitly enabled evaluation runs and traces.
+	Judge *JudgeModel
 	// Vision optionally adds searchable transcriptions to DOCX images.
 	Vision ImageDescriber
 	// PublicBaseURL prefixes returned image URLs (scheme://host, no trailing slash).
@@ -258,6 +260,28 @@ func ValidateSearch(in *SearchRequest) error {
 	}
 	return nil
 }
+
+type SearchBase struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	DocumentCount int64  `json:"document_count"`
+}
+
+// SearchBases exposes only discovery metadata, never membership or index
+// configuration. ListKB applies the same viewer check as explicit search.
+func (s *Service) SearchBases(ctx context.Context, p Principal) ([]SearchBase, error) {
+	bases, err := s.Repo.ListKB(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SearchBase, len(bases))
+	for i, b := range bases {
+		out[i] = SearchBase{ID: b.ID, Name: b.Name, Description: b.Description, DocumentCount: b.DocumentCount}
+	}
+	return out, nil
+}
+
 func (s *Service) Preview(ctx context.Context, p Principal, id string) (Version, error) {
 	v, err := s.Repo.Preview(ctx, p, id)
 	if err != nil {
@@ -271,6 +295,45 @@ func (s *Service) Preview(ctx context.Context, p Principal, id string) (Version,
 // embedded or sent to a model before the principal is authorized for every base.
 func (s *Service) Search(ctx context.Context, p Principal, in SearchRequest) ([]Match, RetrievalInfo, error) {
 	return s.search(ctx, p, in, nil)
+}
+
+// SearchWithAudit is the common interactive search boundary for HTTP and MCP.
+// The caller gets canonical, deduplicated KB IDs. Withhold results if their
+// audit cannot be committed, even when the client has disconnected.
+func (s *Service) SearchWithAudit(ctx context.Context, p Principal, in *SearchRequest, requestID string) ([]Match, RetrievalInfo, error) {
+	start := time.Now()
+	var matches []Match
+	var info RetrievalInfo
+	err := ValidateSearch(in)
+	if err != nil {
+		in.KBIDs = nil
+	} else {
+		matches, info, err = s.Search(ctx, p, *in)
+	}
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if auditErr := s.Repo.Audit(auditCtx, p, in.KBIDs, requestID, searchStatus(err), len(matches), time.Since(start)); auditErr != nil && err == nil {
+		return nil, info, ErrUnavailable
+	}
+	return matches, info, err
+}
+
+// Only allow known codes in the audit, never arbitrary dependency errors.
+func searchStatus(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "knowledge_timeout"
+	case errors.Is(err, context.Canceled):
+		return "client_canceled"
+	}
+	for _, kind := range []error{ErrInvalid, ErrUnauthenticated, ErrForbidden, ErrNotFound, ErrConflict, ErrNotReady, ErrLimited} {
+		if errors.Is(err, kind) {
+			return kind.Error()
+		}
+	}
+	return ErrUnavailable.Error()
 }
 
 func (s *Service) search(ctx context.Context, p Principal, in SearchRequest, trace *RetrievalTrace) ([]Match, RetrievalInfo, error) {

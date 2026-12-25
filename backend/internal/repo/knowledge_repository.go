@@ -92,6 +92,19 @@ func loadViewer(ctx context.Context, q *generated.Queries, p k.Principal) (viewe
 		ids, e := q.KnowledgeGrants(ctx, ku(p.ApplicationID))
 		return viewer{app: true, grants: ids}, e
 	}
+	// A personal MCP credential remains bound to its user and scope across
+	// retrieval rechecks and signed image reads. Session users have no key ID.
+	if p.CredentialID != "" {
+		valid, e := q.KnowledgePersonalCredentialCurrent(ctx, generated.KnowledgePersonalCredentialCurrentParams{
+			ID: ku(p.CredentialID), UserID: ku(p.UserID),
+		})
+		if e != nil {
+			return viewer{}, e
+		}
+		if !valid {
+			return viewer{}, k.ErrUnauthenticated
+		}
+	}
 	who, e := identity(ctx, q, p.UserID)
 	if errors.Is(e, registry.ErrIdentity) {
 		return viewer{}, k.ErrForbidden
@@ -162,9 +175,12 @@ func (r *KnowledgeRepository) ListKB(ctx context.Context, p k.Principal) ([]k.KB
 	if e != nil {
 		return nil, e
 	}
-	for _, b := range rows {
+	for _, row := range rows {
+		b := row.KnowledgeBase
 		if v.can(b, false) {
-			out = append(out, base(b, v.can(b, true)))
+			item := base(b, v.can(b, true))
+			item.DocumentCount = row.DocumentCount
+			out = append(out, item)
 		}
 	}
 	return out, nil

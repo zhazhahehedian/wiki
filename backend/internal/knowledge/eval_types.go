@@ -37,24 +37,33 @@ type EvalSuiteSummary struct {
 }
 
 type EvalRunSummary struct {
-	ID               string         `json:"id"`
-	SuiteID          string         `json:"suite_id"`
-	KBID             string         `json:"kb_id"`
-	Status           string         `json:"status"`
-	TopK             int            `json:"top_k"`
-	MinScore         float32        `json:"min_score"`
-	EmbedModel       string         `json:"embed_model"`
-	OptimizerModel   string         `json:"optimizer_model"`
-	TotalCases       int            `json:"total_cases"`
-	PassedCases      int            `json:"passed_cases"`
-	RecallAtK        float64        `json:"recall_at_k"`
-	CitationAccuracy float64        `json:"citation_accuracy"`
-	NoAnswerFPRate   float64        `json:"no_answer_fp_rate"`
-	CauseBreakdown   map[string]int `json:"cause_breakdown"`
-	ErrorCode        string         `json:"error_code"`
-	StartedAt        *time.Time     `json:"started_at,omitempty"`
-	FinishedAt       *time.Time     `json:"finished_at,omitempty"`
-	CreatedAt        time.Time      `json:"created_at"`
+	ID                  string         `json:"id"`
+	SuiteID             string         `json:"suite_id"`
+	KBID                string         `json:"kb_id"`
+	Status              string         `json:"status"`
+	TopK                int            `json:"top_k"`
+	MinScore            float32        `json:"min_score"`
+	EmbedModel          string         `json:"embed_model"`
+	OptimizerModel      string         `json:"optimizer_model"`
+	TotalCases          int            `json:"total_cases"`
+	PassedCases         int            `json:"passed_cases"`
+	RecallAtK           float64        `json:"recall_at_k"`
+	CitationAccuracy    float64        `json:"citation_accuracy"`
+	NoAnswerFPRate      float64        `json:"no_answer_fp_rate"`
+	CauseBreakdown      map[string]int `json:"cause_breakdown"`
+	JudgeEnabled        bool           `json:"judge_enabled,omitempty"`
+	JudgeModel          string         `json:"judge_model,omitempty"`
+	JudgePromptVersion  string         `json:"judge_prompt_version,omitempty"`
+	AvgContextRelevance *float64       `json:"avg_context_relevance,omitempty"`
+	ContextPrecision    *float64       `json:"context_precision,omitempty"`
+	SufficiencyRate     *float64       `json:"sufficiency_rate,omitempty"`
+	JudgeAgreementRate  *float64       `json:"judge_agreement_rate,omitempty"`
+	JudgeErrorCount     *int           `json:"judge_error_count,omitempty"`
+	VerdictBreakdown    map[string]int `json:"verdict_breakdown,omitempty"`
+	ErrorCode           string         `json:"error_code"`
+	StartedAt           *time.Time     `json:"started_at,omitempty"`
+	FinishedAt          *time.Time     `json:"finished_at,omitempty"`
+	CreatedAt           time.Time      `json:"created_at"`
 }
 
 type EvalStageCandidate struct {
@@ -113,6 +122,7 @@ type RetrievalTrace struct {
 }
 
 type EvalDiagnosis struct {
+	Judge               *JudgeResult   `json:"judge,omitempty"`
 	PrimaryCause        string         `json:"primary_cause"`
 	ContributingFactors []string       `json:"contributing_factors"`
 	Summary             string         `json:"summary"`
@@ -120,6 +130,30 @@ type EvalDiagnosis struct {
 	StageTrace          RetrievalTrace `json:"stage_trace"`
 	Matches             []Match        `json:"matches"`
 	DurationMS          int64          `json:"duration_ms"`
+}
+
+type JudgeScore struct {
+	Status       string          `json:"status"`
+	Score        float64         `json:"score"`
+	Normalized   float64         `json:"normalized"`
+	Coverage     float64         `json:"coverage"`
+	Distribution map[int]float64 `json:"distribution,omitempty"`
+}
+
+type RelevanceScore struct {
+	ChunkID string `json:"chunk_id"`
+	Rank    int    `json:"rank"`
+	JudgeScore
+}
+
+type JudgeResult struct {
+	Status        string           `json:"status"`
+	Verdict       string           `json:"verdict"`
+	PromptVersion string           `json:"prompt_version"`
+	Model         string           `json:"model"`
+	Sufficiency   *JudgeScore      `json:"sufficiency,omitempty"`
+	Relevance     []RelevanceScore `json:"relevance,omitempty"`
+	DurationMS    int64            `json:"duration_ms"`
 }
 
 type EvalRunDetail struct {

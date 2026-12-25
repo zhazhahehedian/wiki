@@ -114,6 +114,32 @@ export interface EvalCase extends EvalCaseInput {
   sort_order: number;
 }
 
+export type JudgeVerdict =
+  | "agree"
+  | "semantic_insufficient"
+  | "label_suspect"
+  | "judge_only"
+  | "skipped"
+  | "error";
+
+export interface JudgeScore {
+  status: "ok" | "invalid" | "error";
+  score?: number;
+  normalized?: number;
+  coverage?: number;
+  distribution?: Record<string, number>;
+}
+
+export interface EvalJudge {
+  status: "ok" | "skipped" | "error";
+  verdict: JudgeVerdict;
+  model: string;
+  prompt_version: string;
+  duration_ms: number;
+  sufficiency?: JudgeScore;
+  relevance?: (JudgeScore & { chunk_id: string; rank: number })[];
+}
+
 export interface EvalRunSummary {
   id: string;
   suite_id: string;
@@ -129,6 +155,15 @@ export interface EvalRunSummary {
   citation_accuracy: number;
   no_answer_fp_rate: number;
   cause_breakdown: Record<string, number>;
+  judge_enabled?: boolean;
+  judge_model?: string;
+  judge_prompt_version?: string;
+  avg_context_relevance?: number | null;
+  context_precision?: number | null;
+  sufficiency_rate?: number | null;
+  judge_agreement_rate?: number | null;
+  judge_error_count?: number | null;
+  verdict_breakdown?: Partial<Record<JudgeVerdict, number>> | null;
   error_code: string;
   started_at?: string;
   finished_at?: string;
@@ -211,6 +246,7 @@ export interface EvalRunCase {
   stage_trace: RetrievalTrace;
   matches: Match[];
   duration_ms: number;
+  judge?: EvalJudge | null;
 }
 
 export interface EvalRunDetail {
@@ -220,6 +256,7 @@ export interface EvalRunDetail {
 
 export interface EvalTraceRequest {
   query: string;
+  judge?: boolean;
   top_k?: number;
   expected_title?: string;
   expected_evidence?: string[];
@@ -230,6 +267,7 @@ export interface EvalTraceRequest {
 }
 
 export interface EvalTraceResponse {
+  judge?: EvalJudge | null;
   passed?: boolean;
   primary_cause: string;
   contributing_factors: string[];
@@ -306,6 +344,8 @@ export const knowledge = {
   revoke: (id: string) =>
     apiFetch(`${root}/applications/${id}/credentials`, { method: "DELETE" }),
 
+  evalCapabilities: (signal?: AbortSignal) =>
+    apiFetch<{ judge: boolean }>(`${root}/eval-capabilities`, { signal }),
   evalSuites: (kbID: string, signal?: AbortSignal) =>
     apiFetch<EvalSuiteSummary[]>(`${root}/bases/${kbID}/eval-suites`, {
       signal,
@@ -330,10 +370,10 @@ export const knowledge = {
     }),
   deleteEvalSuite: (suiteID: string) =>
     apiFetch(`${root}/eval-suites/${suiteID}`, { method: "DELETE" }),
-  startEvalRun: (suiteID: string, topK = 5) =>
+  startEvalRun: (suiteID: string, topK = 5, judge = false) =>
     apiFetch<EvalRunSummary>(`${root}/eval-suites/${suiteID}/runs`, {
       method: "POST",
-      body: JSON.stringify({ top_k: topK }),
+      body: JSON.stringify({ top_k: topK, judge: judge || undefined }),
     }),
   evalRuns: (suiteID: string, signal?: AbortSignal) =>
     apiFetch<EvalRunSummary[]>(`${root}/eval-suites/${suiteID}/runs`, {

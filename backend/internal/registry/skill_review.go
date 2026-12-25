@@ -22,6 +22,10 @@ type ReviewFile struct {
 	Content *string `json:"content,omitempty"`
 }
 
+func readableSkillText(data []byte) bool {
+	return len(data) <= 256*1024 && utf8.Valid(data) && !bytes.ContainsRune(data, 0)
+}
+
 func (s *Service) Files(ctx context.Context, user, slug, versionID string) ([]ReviewFile, error) {
 	d, e := s.Get(ctx, user, slug)
 	if e != nil {
@@ -39,7 +43,7 @@ func (s *Service) Files(ctx context.Context, user, slug, versionID string) ([]Re
 			result := []ReviewFile{}
 			for _, f := range files {
 				r := ReviewFile{Name: f.Name, Size: len(f.Data)}
-				if len(f.Data) <= 256*1024 && utf8.Valid(f.Data) && !bytes.ContainsRune(f.Data, 0) {
+				if readableSkillText(f.Data) {
 					v := string(f.Data)
 					r.Content = &v
 				}

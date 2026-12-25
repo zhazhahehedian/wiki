@@ -1,7 +1,7 @@
 {$SITE_DOMAIN} {
     encode zstd gzip
 
-    @backend path /api/* /healthz
+    @backend path /api/* /healthz /mcp
     handle @backend {
         reverse_proxy backend:8080 {
             flush_interval -1

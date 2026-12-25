@@ -33,8 +33,9 @@ WHERE knowledge_eval_cases.suite_id=excluded.suite_id RETURNING id;
 DELETE FROM knowledge_eval_cases WHERE suite_id=$1 AND NOT (id=ANY(sqlc.arg(keep_ids)::uuid[]));
 
 -- name: EvalInsertRun :one
-INSERT INTO knowledge_eval_runs(suite_id,kb_id,triggered_by,top_k,min_score,embed_model,optimizer_model,total_cases,inputs)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+INSERT INTO knowledge_eval_runs(suite_id,kb_id,triggered_by,top_k,min_score,embed_model,optimizer_model,total_cases,inputs,
+    judge_enabled,judge_model,judge_prompt_version)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 ON CONFLICT (suite_id) WHERE status IN ('pending','running') DO NOTHING RETURNING id;
 
 -- name: EvalHistory :many
@@ -50,18 +51,23 @@ SELECT to_jsonb(c)::jsonb AS result FROM knowledge_eval_run_cases c WHERE run_id
 -- name: EvalStartRun :one
 UPDATE knowledge_eval_runs SET status='running',started_at=now() WHERE knowledge_eval_runs.id=$1 AND status='pending'
 AND EXISTS (SELECT 1 FROM knowledge_eval_suites s WHERE s.id=knowledge_eval_runs.suite_id AND s.deleted_at IS NULL)
-RETURNING kb_id,suite_id,triggered_by,top_k,min_score,embed_model,optimizer_model,inputs;
+RETURNING kb_id,suite_id,triggered_by,top_k,min_score,embed_model,optimizer_model,inputs,
+    judge_enabled,judge_model,judge_prompt_version;
 
 -- name: EvalStoreResult :exec
-INSERT INTO knowledge_eval_run_cases(run_id,seq,case_id,case_snapshot,passed,primary_cause,contributing_factors,summary,retrieval_info,stage_trace,matches,duration_ms)
-SELECT sqlc.arg(run_id)::uuid,r.seq,c.id,r.case_snapshot,r.passed,r.primary_cause,r.contributing_factors,r.summary,r.retrieval_info,r.stage_trace,r.matches,r.duration_ms
+INSERT INTO knowledge_eval_run_cases(run_id,seq,case_id,case_snapshot,passed,primary_cause,contributing_factors,summary,retrieval_info,stage_trace,matches,duration_ms,judge)
+SELECT sqlc.arg(run_id)::uuid,r.seq,c.id,r.case_snapshot,r.passed,r.primary_cause,r.contributing_factors,r.summary,r.retrieval_info,r.stage_trace,r.matches,r.duration_ms,r.judge
 FROM jsonb_populate_record(NULL::knowledge_eval_run_cases,sqlc.arg(result)::jsonb - 'id') AS r
 LEFT JOIN knowledge_eval_cases c ON c.id=r.case_id AND c.suite_id=sqlc.arg(suite_id)::uuid;
 
 -- name: EvalUpdateProgress :execrows
 UPDATE knowledge_eval_runs SET status=sqlc.arg(next_status),finished_at=CASE WHEN sqlc.arg(terminal)::boolean THEN now() ELSE NULL END,
 error_code=sqlc.arg(error_code),passed_cases=$2,recall_at_k=$3,
-citation_accuracy=$4,no_answer_fp_rate=$5,cause_breakdown=$6,inputs=CASE WHEN sqlc.arg(terminal) THEN '[]'::jsonb ELSE inputs END WHERE id=$1 AND status='running';
+citation_accuracy=$4,no_answer_fp_rate=$5,cause_breakdown=$6,
+avg_context_relevance=sqlc.narg(avg_context_relevance),context_precision=sqlc.narg(context_precision),
+sufficiency_rate=sqlc.narg(sufficiency_rate),judge_agreement_rate=sqlc.narg(judge_agreement_rate),
+judge_error_count=sqlc.arg(judge_error_count),verdict_breakdown=sqlc.arg(verdict_breakdown),
+inputs=CASE WHEN sqlc.arg(terminal) THEN '[]'::jsonb ELSE inputs END WHERE id=$1 AND status='running';
 
 -- name: EvalFailRun :exec
 UPDATE knowledge_eval_runs SET status='failed',finished_at=now(),error_code=$2,inputs='[]'
