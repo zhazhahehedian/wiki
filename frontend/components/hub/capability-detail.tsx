@@ -101,7 +101,10 @@ export function CapabilityDetailPage({ slug }: { slug: string }) {
                     <Download className="size-4" />下载 MCP 程序包
                   </a>
                 )}
-                <p className="text-xs leading-6 text-zinc-500">{version?.has_bundle ? "程序包属于当前选中的版本。使用者下载 ZIP 后交给支持导入的客户端（如 WorkBuddy）安装，平台不托管运行。" : "此版本仅提供远程服务地址，未上传程序包。"}</p>
+                <p className="text-xs leading-6 text-zinc-500">{version?.has_bundle ? "可下载当前选中版本的 ZIP 自行运行。符合条件的程序包上线后，平台管理员可在市场详情中部署它。" : "此版本仅提供远程服务地址，未上传程序包。"}</p>
+                {item.is_admin && item.is_live && version?.id === item.current_version_id && (
+                  <Link href={`/hub/registry/${encodeURIComponent(slug)}/market#runtime`} className={secondaryClass}>管理当前上线版本的运行托管</Link>
+                )}
                 <BundleFacts version={version} />
                 {version?.has_bundle && <McpPackageFiles key={version.id} slug={slug} version={version.id} />}
                 {version?.tools?.length ? (
@@ -243,7 +246,7 @@ export function CapabilityDetailPage({ slug }: { slug: string }) {
                 <div>
                   <dt className="text-xs text-zinc-400">Endpoint</dt>
                   <dd className="mt-2 break-all rounded-lg bg-zinc-50 p-3 font-mono text-xs">
-                    {version?.mcp_endpoint || "下载程序包后自行运行"}
+                    {version?.mcp_endpoint || "ZIP 程序包"}
                   </dd>
                 </div>
                 <div>

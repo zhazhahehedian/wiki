@@ -1,0 +1,9 @@
+services:
+  backend:
+    env_file:
+      - path: /opt/hub-mcp/backend.env
+        format: raw
+    group_add:
+      - "__SOCKET_GID__"
+    volumes:
+      - /opt/hub-mcp/socket:/run/hub-mcp:ro,Z

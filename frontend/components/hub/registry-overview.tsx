@@ -8,6 +8,7 @@ import {
   List,
   Plus,
   Library,
+  Box,
   ArrowUpRight,
   Search,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   type RegistryFilter,
 } from "@/lib/api/registry";
 import { cn } from "@/lib/utils";
+import { useRuntimeAdmin } from "@/lib/hooks/use-runtime-admin";
 import {
   primaryClass,
   secondaryClass,
@@ -26,6 +28,7 @@ import {
 } from "./registry-shared";
 
 export function RegistryOverview({ mine = false }: { mine?: boolean }) {
+  const runtimeAdmin = useRuntimeAdmin(!mine);
   const [view, setView] = useState<"grid" | "table">("grid");
   const [filter, setFilter] = useState<RegistryFilter>({ offset: 0 });
   const [search, setSearch] = useState("");
@@ -54,6 +57,15 @@ export function RegistryOverview({ mine = false }: { mine?: boolean }) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {runtimeAdmin && (
+              <button className={secondaryClass} type="button" onClick={() => {
+                setFilter({ type: "mcp", offset: 0 });
+                setSearch("");
+                setDepartment("");
+              }}>
+                <Box className="size-4" />管理 MCP 托管
+              </button>
+            )}
             <Link href="/hub/registry/create-skill" className={secondaryClass}>
               对话创建 Skill
             </Link>
@@ -107,6 +119,11 @@ export function RegistryOverview({ mine = false }: { mine?: boolean }) {
         )}
       </header>
       <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+        {runtimeAdmin && filter.type === "mcp" && (
+          <p className="border-b bg-secondary px-5 py-3 text-sm text-secondary-foreground">
+            打开服务详情，在「MCP 运行托管」中检查当前版本、部署程序包或调整运行状态。
+          </p>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 px-5 py-4">
           <div
             role="group"
@@ -240,6 +257,10 @@ export function RegistryOverview({ mine = false }: { mine?: boolean }) {
                           >
                             {item.name}
                           </Link>
+                          {runtimeAdmin && item.type === "mcp" && (
+                            <Link className="ml-2 text-xs text-primary underline underline-offset-2"
+                              href={`/hub/registry/${encodeURIComponent(item.slug)}/market#runtime`}>运行托管</Link>
+                          )}
                           <p className="mt-1 text-xs text-zinc-400">
                             {item.slug}
                           </p>
@@ -297,6 +318,7 @@ export function RegistryOverview({ mine = false }: { mine?: boolean }) {
                       <span className="truncate">
                         {item.department || "未设置部门"} · {item.slug}
                       </span>
+                      {runtimeAdmin && item.type === "mcp" && <span className="ml-auto shrink-0 pl-2 font-medium text-primary">运行托管</span>}
                       <ArrowUpRight className="ml-2 size-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#486484]" />
                     </div>
                     {!mine && (

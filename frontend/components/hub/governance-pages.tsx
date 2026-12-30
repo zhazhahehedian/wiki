@@ -104,6 +104,9 @@ function ReviewQueue() {
         <h1 className="text-2xl font-semibold">审核队列</h1>
         <p className="mt-2 text-sm text-zinc-500">
           全平台 MCP / Skill · 允许自审。按提交时间处理，打开详情查看待审版本、Skill 文件和上线版本对照。
+          <Link href="/hub/agents" className="ml-2 font-medium text-primary underline underline-offset-4">
+            前往 Agent 中心审核智能助手
+          </Link>
         </p>
       </header>
       <form
@@ -200,6 +203,31 @@ function AuditLog() {
     set_department: "维护可信部门",
     set_reviewer: "变更审核资格",
     download: "下载程序包",
+    "agent.create": "新建 Agent",
+    "agent.save": "保存 Agent 草稿",
+    "agent.submit": "提交 Agent 审核",
+    "agent.withdraw": "撤回 Agent 审核",
+    "agent.approve": "通过并上线 Agent",
+    "agent.reject": "驳回 Agent",
+    "agent.online": "重新上线 Agent",
+    "agent.offline": "下线 Agent",
+    "agent.start": "启动 Agent",
+    "agent.stop": "停止 Agent",
+    "agent.credential.issue": "签发机器人凭证",
+    "agent.credential.rotate": "轮换机器人凭证",
+    "agent.credential.revoke": "吊销机器人凭证",
+    "agent.feishu.create": "绑定飞书机器人",
+    "agent.feishu.update": "更新飞书机器人",
+    "agent.feishu.delete": "解绑飞书机器人",
+    "agent.tool.grant": "调整 Agent 工具授权",
+    "mcp.runtime.deploy": "部署 MCP 服务",
+    "mcp.runtime.start": "启动 MCP 服务",
+    "mcp.runtime.stop": "停止 MCP 服务",
+    "mcp.runtime.restart": "重启 MCP 服务",
+    "mcp.runtime.remove": "移除 MCP 部署",
+    "mcp.runtime.result": "MCP 托管操作结果",
+    create_agent_model: "添加平台模型",
+    update_agent_model: "更新平台模型",
   };
   return (
     <div className="space-y-6">

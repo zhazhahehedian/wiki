@@ -1,0 +1,22 @@
+[
+  {
+    "name": "stock",
+    "description": "按物料编号查询现有库存数量，示例物料为 A 或 B。",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "sku": { "type": "string", "enum": ["A", "B"] } },
+      "required": ["sku"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "location",
+    "description": "按物料编号查询库位，示例物料为 A 或 B。",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "sku": { "type": "string", "enum": ["A", "B"] } },
+      "required": ["sku"],
+      "additionalProperties": false
+    }
+  }
+]

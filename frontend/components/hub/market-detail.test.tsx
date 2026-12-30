@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { MarketDetailPage } from "./market-detail";
 import {
   getCatalogCapability,
+  getGovernanceIdentity,
   getSkillFiles,
   type CapabilityDetail,
 } from "@/lib/api/registry";
@@ -12,6 +13,7 @@ import { APIError } from "@/lib/api/client";
 vi.mock("@/lib/api/registry", async (original) => ({
   ...(await original<typeof import("@/lib/api/registry")>()),
   getCatalogCapability: vi.fn(),
+  getGovernanceIdentity: vi.fn(),
   getSkillFiles: vi.fn(),
 }));
 const detail = {
@@ -42,6 +44,7 @@ function mount() {
   );
 }
 beforeEach(() => {
+  vi.mocked(getGovernanceIdentity).mockResolvedValue({ open_id: "user", is_admin: false, department: "", revision: 1 });
   vi.mocked(getCatalogCapability).mockReset().mockResolvedValue(detail);
   vi.mocked(getSkillFiles)
     .mockReset()
@@ -114,7 +117,8 @@ it("offers a version-pinned MCP download and local running instructions without 
   expect(screen.getByText(/程序包 2\.0 KiB · SHA-256 a{64}/)).toBeInTheDocument();
   const link = await screen.findByRole("link", {name:"下载 MCP 程序包"});
   expect(link.getAttribute("href")).toContain("/weekly-report/versions/live/bundle");
-  expect(screen.getByText("本版本通过程序包分发，下载后自行运行。")).toBeInTheDocument();
+  expect(screen.getByText(/可下载 ZIP 程序包自行运行/)).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "MCP 运行托管" })).not.toBeInTheDocument();
   expect(screen.getByRole("heading", {name:"如何使用 MCP"})).toBeInTheDocument();
   expect(screen.queryByRole("link", {name:"基于此创建"})).not.toBeInTheDocument();
   expect(getSkillFiles).toHaveBeenCalledWith("weekly-report", "live", expect.anything());

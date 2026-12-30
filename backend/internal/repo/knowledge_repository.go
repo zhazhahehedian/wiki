@@ -81,6 +81,13 @@ type viewer struct {
 }
 
 func loadViewer(ctx context.Context, q *generated.Queries, p k.Principal) (viewer, error) {
+	if p.AgentID != "" {
+		if p.ApplicationID != "" || p.UserID != "" || p.CredentialID != "" || p.AgentVersion <= 0 {
+			return viewer{}, k.ErrForbidden
+		}
+		ids, err := q.ManagedAgentGrants(ctx, generated.ManagedAgentGrantsParams{ID: ku(p.AgentID), PublishedVersion: int32(p.AgentVersion)})
+		return viewer{app: true, grants: ids}, err
+	}
 	if p.ApplicationID != "" {
 		valid, e := q.KnowledgeCredentialCurrent(ctx, generated.KnowledgeCredentialCurrentParams{ID: ku(p.CredentialID), ApplicationID: ku(p.ApplicationID)})
 		if e != nil {
@@ -141,7 +148,7 @@ func access(ctx context.Context, q *generated.Queries, p k.Principal, b generate
 // appManager resolves a signed-in person who may manage knowledge
 // applications. Application principals never manage applications.
 func appManager(ctx context.Context, q *generated.Queries, p k.Principal) (viewer, error) {
-	if p.ApplicationID != "" {
+	if p.ApplicationID != "" || p.AgentID != "" {
 		return viewer{}, k.ErrForbidden
 	}
 	return loadViewer(ctx, q, p)

@@ -35,7 +35,13 @@ type Limiter interface {
 	Acquire(ctx context.Context, key string, quota Quota) (release func(), err error)
 }
 
+// NewLocalLimiter is the single-process fallback when Redis is not configured.
+func NewLocalLimiter() Limiter { return &localLimiter{limits: make(map[string]*limit)} }
+
 func principalKey(p Principal) string {
+	if p.AgentID != "" {
+		return "agent:" + p.AgentID
+	}
 	if p.ApplicationID != "" {
 		return "app:" + p.ApplicationID
 	}

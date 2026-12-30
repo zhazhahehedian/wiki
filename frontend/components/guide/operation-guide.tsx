@@ -12,7 +12,13 @@ const chapters = [
     "使用 Skill：点击「下载 Skill 包」，解压并保留全部附件；阅读 SKILL.md，按所用 AI 工具的说明导入，再在该工具中调用。",
     "使用 MCP：有程序包时，点击「下载 MCP 程序包」，按包内 README 安装依赖、配置并运行，再接入 MCP 客户端；有 Endpoint 时，也可连接发布者已部署的服务。需要凭证时联系服务提供者。",
     "希望调整已有 Skill 时，可选择「基于此创建」，修改后保存为自己的草稿，再按发布流程提交。",
-  ], note: "平台负责发现、说明和分发；Skill 与 MCP 的实际执行发生在接入它们的工具或应用中。" },
+  ], note: "除了下载程序包自行运行，平台管理员也可以为 Agent 部署符合要求的 MCP 程序包，按工具授予只读权限。" },
+  { id: "mcp-runtime", title: "托管 MCP 程序包", label: "供平台管理员部署和维护服务", href: "/hub/registry", action: "进入能力市场", steps: [
+    "在「能力市场」点「管理 MCP 托管」，选择已上线的服务。查看运行托管卡片的条件说明、版本、传输协议和登记工具。",
+    "核对 ZIP 和 README 后，选择 Linux 可执行文件、Python 或 Node.js，填写相对 ZIP 根目录的入口路径，例如 src/server.js。点击「部署并启动」，等待状态更新为「运行中」。",
+    "在「Agent 中心 → 工具管理」逐项确认并启用只读工具。编辑 Agent，选择需要的工具版本，保存后试运行，再提交审核。",
+    "返回市场详情可停止、启动、重启服务或移除部署。移除或重新部署会撤销原有工具授权，市场程序包仍保留。失败时先查看状态说明，核对入口路径、依赖、协议和工具名称后重新部署。",
+  ], note: "能力下线或发布新版本后，旧版本的工具授权会撤销，运行实例会自动清理。请为新版本重新部署、授权，并更新引用该工具的 Agent。" },
   { id: "knowledge", title: "上传资料并检索知识", label: "适合：沉淀制度、流程、项目说明等文本资料", href: "/hub/knowledge", action: "打开知识服务", steps: [
     "进入「知识服务」，创建知识库，填写名称并按实际需要设置访问范围。已有知识库需拥有管理权限才能上传或修改文档。",
     "打开知识库，使用「上传文档」选择文件。支持 TXT、Markdown、DOCX、文字型 PDF，单文件最大 20 MiB。",
@@ -20,6 +26,15 @@ const chapters = [
     "进入「检索测试」，选择有权使用的知识库，输入一个具体问题，查看命中的原文片段及出处。可以用资料中的明确问题检验效果。",
     "资料变化后在文档列表更新版本；新版成功后切换，处理失败时原来已发布的版本仍可检索。",
   ], note: "知识检索返回相关原文和出处，不直接生成完整问答。PDF 图片与扫描件 OCR、飞书云文档自动同步目前尚未开放。" },
+  { id: "agents", title: "配置 Agent 并接入机器人", label: "为业务团队提供可独立启停的助手", href: "/hub/agents", action: "打开 Agent 中心", steps: [
+    "请管理员先在「模型池」添加平台模型。新建 Agent 时填写名称和调用标识，选择模型，写明任务、回答要求和输出上限。",
+    "按需授权自己管理的知识库，设置 0–10 轮记忆。设为 0 时独立回答，启用后记忆 24 小时失效。检索片段和工具结果会发送给所选模型。",
+    "请管理员在「工具管理」逐项核实并启用已上线的远程或平台托管 MCP 服务中的只读工具。编辑 Agent 时可勾选最多 8 个工具，使用支持工具调用的模型。每个问题最多调用 4 次。",
+    "保存草稿后试运行，连续追问验证记忆，并查看实际使用的工具。确认效果后提交审核。首次通过后默认停止，后续编辑草稿不影响已发布版本。",
+    "平台管理员在「飞书机器人」填入飞书应用的 App ID 和 App Secret，启用长连接。按照页面说明配置飞书应用权限、可用人员和接收消息事件，发布应用。待状态显示已连接后启动 Agent，再发送单聊消息验证。",
+    "默认仅回复单聊。开启群聊后，群内 @ 机器人会触发回复，结果对全群可见。记忆按绑定、会话和发送人隔离，发送 /reset 清空当前会话记忆。",
+    "已有应用可在「外部 API」签发独立凭证，服务端负责校验使用者身份。临时暂停整个助手请点「停止」。下线会同时停止并暂停签发，重新上线后需手动启动。",
+  ], note: "托管飞书机器人无需另写接入代码。每个飞书应用只能绑定一个 Agent，更换时先解绑。外部 API 凭证有效期 90 天，完整内容只显示一次，切勿发送到群里。" },
   { id: "playground", title: "配置模型并体验对话", label: "适合：尝试提示词、模型和参数", href: "/hub/playground", action: "打开模型游乐场", steps: [
     "在「设置」中点击「配置模型接口」，选择 OpenAI 兼容或 Claude（Anthropic）协议。",
     "填写服务商提供的接口地址和个人 API Key，选择或填写可用模型，设置默认模型后保存。接口地址格式以配置页提示为准。",
@@ -29,6 +44,7 @@ const chapters = [
   { id: "publish", title: "发布自己的能力", label: "适合：希望把成果分享给团队的发布者", href: "/hub/registry/new", action: "创建能力草稿", steps: [
     "从仪表盘点击「创建能力」，填写名称、唯一标识、部门、能力描述和能力类型。",
     "MCP 可直接上传 ZIP 程序包（最大 500 MiB，选择后自动分片上传，网络中断或刷新页面后重新选择同一文件即可续传），填写协议和工具清单，附上 README 与运行说明；无需先部署。已有 HTTP 服务可填写 Endpoint，也可同时上传程序包。Skill 上传 SKILL.md 与完整附件，按页面提示检查文件头及引用。",
+    "要在平台托管 MCP，请只上传 ZIP，留空 Endpoint，选择「无需鉴权」，登记至少一个与程序一致的工具。在 README 写明入口文件和运行环境。依赖请随包提供或由管理员预装在镜像中，运行时不能访问互联网。可选 stdio 或 Streamable HTTP，后者须监听 127.0.0.1:8080/mcp。",
     "填写版本号、版本说明和上线后的可见范围，先「保存草稿」，再从详情页提交审核。保存草稿不会直接向同事公开。",
     "详情页会显示可审核人员。管理员或审核员审核通过后，授权范围内的同事才能在市场发现该版本。允许自审；被驳回时，根据审核意见修改后重新提交。",
     "通过「我的发布」维护后续版本。新版审核期间，原有已上线版本继续可用。",
@@ -59,7 +75,7 @@ export function OperationGuide() {
           <div><h1 className="text-3xl font-semibold tracking-tight">操作说明</h1><p className="mt-3 max-w-2xl text-sm leading-7 text-zinc-500">第一次使用，从登录和查找能力开始。需要沉淀资料、体验模型或分享成果时，再按对应章节操作。</p></div>
           <Link href="/hub" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700">进入工作台<ArrowRight className="size-4" /></Link>
         </div>
-        <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-zinc-500"><span>面向：团队成员与能力发布者</span><span>更新：2026-10-27</span><Link className="text-blue-700 underline underline-offset-4" href="/guide">打开可分享的说明页</Link></div>
+        <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-zinc-500"><span>面向：团队成员与能力发布者</span><span>更新：2026-12-30</span><Link className="text-blue-700 underline underline-offset-4" href="/guide">打开可分享的说明页</Link></div>
       </header>
 
       <section aria-label="按目标快速开始" className="grid gap-3 py-7 sm:grid-cols-2 xl:grid-cols-4">

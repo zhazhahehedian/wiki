@@ -13,6 +13,8 @@ import {
 } from "@/lib/api/registry";
 import { primaryClass, secondaryClass, RegistryError } from "./registry-shared";
 import { BundleFacts, McpPackageFiles } from "./mcp-package";
+import { useRuntimeAdmin } from "@/lib/hooks/use-runtime-admin";
+import { McpRuntimeCard } from "./mcp-runtime";
 
 export function MarketSkillFiles({
   slug,
@@ -115,6 +117,7 @@ export function MarketDetailPage({ slug }: { slug: string }) {
     queryKey: ["registry", "published", slug],
     queryFn: ({ signal }) => getCatalogCapability(slug, signal),
   });
+  const admin = useRuntimeAdmin(query.data?.type === "mcp");
   if (query.isPending) return <p role="status">正在加载市场详情…</p>;
   if (query.isError)
     return (
@@ -154,6 +157,7 @@ export function MarketDetailPage({ slug }: { slug: string }) {
         </div>
         {version?.has_bundle && (
           <div className="flex flex-wrap gap-2">
+            {admin && <a href="#runtime" className={primaryClass}>运行托管</a>}
             {skill && <Link href={templateURL} className={primaryClass}>
               <Copy className="size-4" />
               基于此创建
@@ -170,6 +174,9 @@ export function MarketDetailPage({ slug }: { slug: string }) {
       </header>
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-6">
+          {admin && version && (
+            <McpRuntimeCard key={version.id} slug={slug} versionId={version.id} reload={() => void query.refetch()} />
+          )}
           <section className="rounded-xl border border-zinc-200 bg-white p-5 sm:p-6">
             <h2 className="font-semibold">适用场景</h2>
             <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7 text-zinc-600">
@@ -188,7 +195,7 @@ export function MarketDetailPage({ slug }: { slug: string }) {
               />
             ) : !skill ? (
               <div className="space-y-4">
-                <p className="break-all text-sm">{version?.mcp_endpoint || "本版本通过程序包分发，下载后自行运行。"}</p>
+                <p className="break-all text-sm">{version?.mcp_endpoint || "可下载 ZIP 程序包自行运行。符合托管条件的版本也可由管理员部署，供 Agent 使用。"}</p>
                 <p className="text-xs text-zinc-500">
                   {version?.mcp_transport} · {version?.mcp_auth_scheme}
                 </p>
@@ -225,7 +232,7 @@ export function MarketDetailPage({ slug }: { slug: string }) {
                 <li>按包内 README 填写自己的账号或配置；有新版本时会收到飞书通知。</li>
               </ol>}
               {version?.mcp_endpoint && <p className="mt-4 text-sm leading-6 text-zinc-600">也可使用发布者提供的 Endpoint 连接远程服务；需要凭证时联系服务提供者。</p>}
-              <p className="mt-4 text-xs leading-6 text-zinc-500">平台提供程序包审核、存储与下载，不托管运行。</p>
+              <p className="mt-4 text-xs leading-6 text-zinc-500">在 Agent 中使用前，请由管理员在「工具管理」中授权所需的只读工具。</p>
             </section>
           )}
           {skill && (

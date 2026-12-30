@@ -246,6 +246,7 @@ func (r *RegistryRepository) Act(ctx context.Context, user, slug, action string,
 		return result, registry.ErrConflict
 	}
 	before := map[string]any{"status": c.Status, "is_live": c.IsLive, "current_version_id": versionID(c.CurrentVersionID), "draft_version_id": versionID(c.DraftVersionID), "revision": c.Revision}
+	previous := c.CurrentVersionID
 	candidate := c.DraftVersionID
 	if !candidate.Valid && c.Status == "offline" {
 		candidate = c.CurrentVersionID
@@ -348,6 +349,19 @@ func (r *RegistryRepository) Act(ctx context.Context, user, slug, action string,
 		return result, e
 	}
 	detail := map[string]any{"before": before, "status": c.Status, "is_live": c.IsLive, "revision": c.Revision, "version_id": input.VersionID, "reason": input.Reason}
+	// A grant delegates a shared read credential to this exact publication
+	// and audience. Never let it survive an audience change or re-publication.
+	if c.Type == "mcp" && previous.Valid && (action == "visibility" || action == "offline" || previous != c.CurrentVersionID) {
+		id := uuid.UUID(previous.Bytes)
+		if action != "visibility" {
+			if _, err := q.RetireMCPRuntime(ctx, id); err != nil {
+				return result, err
+			}
+		}
+		if err := revokePublishedTools(ctx, q, who.OpenID, id, action); err != nil {
+			return result, err
+		}
+	}
 	if action == "visibility" {
 		detail["visibility"] = input.Visibility
 		detail["department"] = input.Department

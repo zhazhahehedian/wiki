@@ -341,6 +341,16 @@ export function CapabilityEditor({ detail }: { detail?: CapabilityDetail }) {
                       : "尚未选择程序包。没有已部署服务地址时，必须上传程序包。"}
                 </p>
                 )}
+                <details className="rounded-lg border bg-muted/50 px-4 py-3 text-sm">
+                  <summary className="cursor-pointer font-medium">需要平台托管运行？查看 ZIP 打包要求</summary>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-muted-foreground">
+                    <li>上传 ZIP，留空 Endpoint，选择「无需鉴权」。请勿打包访问令牌等秘密。</li>
+                    <li>在 README 中注明 Linux 可执行文件、Python 或 Node.js 的入口文件路径，例如 server、main.py 或 src/server.js。环境不能访问互联网，依赖须随包提供或预装在管理员镜像中。</li>
+                    <li>stdio 通过标准输入输出收发消息。Streamable HTTP 服务需监听 127.0.0.1:8080/mcp。</li>
+                    <li>下方工具清单至少声明一个工具，名称必须与程序实际提供的工具一致，inputSchema 用于校验调用参数。</li>
+                    <li>审核上线后管理员在市场详情部署，再到 Agent 中心逐项授权只读工具。仅供下载的程序包无需托管。</li>
+                  </ul>
+                </details>
                 <Field label="传输协议">
                   <Select
                     className={fieldClass}

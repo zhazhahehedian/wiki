@@ -1,0 +1,23 @@
+ARG BASE_IMAGE=capability-hub-frontend:20261101-c0c150b
+FROM $BASE_IMAGE
+USER root
+WORKDIR /
+# Preserve only the Alpine native binding and its libvips library. Discard old
+# Next chunks, server code, public files, manifests and JS dependencies.
+RUN set -eu; test -f /etc/alpine-release; id app; \
+    mkdir /sharp-musl; \
+    cp -R /app/node_modules/.pnpm/@img+sharp-linuxmusl-x64@*/node_modules/@img/sharp-linuxmusl-x64 \
+          /app/node_modules/.pnpm/@img+sharp-libvips-linuxmusl-x64@*/node_modules/@img/sharp-libvips-linuxmusl-x64 /sharp-musl/; \
+    rm -rf /app; mkdir -p /app/node_modules; mv /sharp-musl /app/node_modules/@img; \
+    chown app:app /app
+WORKDIR /app
+ADD --chown=app:app app.tar.gz /app/
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+USER app
+RUN node --check server.js && node -e '\
+    const sharp = require(require.resolve("sharp", {paths: [require.resolve("next")]})); \
+    const native = require("/app/node_modules/@img/sharp-linuxmusl-x64/package.json"); \
+    if (sharp.versions.sharp !== native.version) throw Error("sharp version mismatch"); \
+    require("next");'
+EXPOSE 3000
+CMD ["node", "server.js"]

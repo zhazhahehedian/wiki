@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/zenith-wang/it-wiki/backend/internal/agentaccess"
+	"github.com/zenith-wang/it-wiki/backend/internal/mcphost"
 )
 
 type Handlers struct {
@@ -20,6 +21,8 @@ type Handlers struct {
 	Directory    *DirectoryHandler
 	Publishing   *PublishingHandler
 	AgentAudit   agentaccess.Auditor
+	Agents       *ManagedAgentHandler
+	MCPHost      *mcphost.Service
 }
 
 // NewPlatformRouter exposes only the active Capability Hub surface.
@@ -84,6 +87,12 @@ func newRouter(h Handlers) http.Handler {
 	}
 
 	session := api.Group("", h.Auth.Middleware)
+	if h.MCPHost != nil {
+		registerRuntime(session, h.MCPHost)
+	}
+	if h.Agents != nil {
+		registerManagedAgents(api, session, h.Agents)
+	}
 	session.GET("/auth/me", h.Auth.Me)
 	session.POST("/auth/logout", h.Auth.Logout)
 	if h.Directory != nil {

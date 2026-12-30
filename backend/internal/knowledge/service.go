@@ -51,7 +51,7 @@ type Service struct {
 func New(r Repository, s ports.ObjectStorage, e ports.Embedder, min float32) *Service {
 	return &Service{
 		Repo: r, storage: s, embed: e, minScore: min,
-		Limiter: &localLimiter{limits: make(map[string]*limit)},
+		Limiter: NewLocalLimiter(),
 		Quotas:  DefaultQuotas(),
 	}
 }

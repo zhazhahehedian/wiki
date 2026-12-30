@@ -7,6 +7,7 @@ import {
   Boxes,
   LayoutDashboard,
   BookOpen,
+  Bot,
   Library,
   FlaskConical,
   Send,
@@ -39,6 +40,7 @@ const workspaceNav = [
   { href: "/hub", label: "仪表盘", icon: LayoutDashboard },
   { href: "/hub/registry", label: "能力市场", icon: Library },
   { href: "/hub/knowledge", label: "知识服务", icon: BookOpen },
+  { href: "/hub/agents", label: "Agent 中心", icon: Bot },
   { href: "/hub/playground", label: "游乐场", icon: FlaskConical },
   { href: "/hub/publications", label: "我的发布", icon: Send },
 ];

@@ -14,9 +14,18 @@ import (
 )
 
 type Querier interface {
+	AcquireAgentModelLease(ctx context.Context, arg AcquireAgentModelLeaseParams) (uuid.UUID, error)
 	AddCapabilityAllowlist(ctx context.Context, arg AddCapabilityAllowlistParams) error
+	AgentBotLockOwner(ctx context.Context, slug string) (AgentBotLockOwnerRow, error)
+	AgentBotOwner(ctx context.Context, slug string) (AgentBotOwnerRow, error)
+	// Resolve from the live snapshot, even when another draft is under review.
+	AgentToolCatalog(ctx context.Context, arg AgentToolCatalogParams) ([]AgentToolCatalogRow, error)
+	AgentToolOwner(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	AuditAgentAccess(ctx context.Context, arg AuditAgentAccessParams) error
+	AuditManagedAgentInvocation(ctx context.Context, arg AuditManagedAgentInvocationParams) error
+	AuthenticateAgentBot(ctx context.Context, arg AuthenticateAgentBotParams) (AuthenticateAgentBotRow, error)
 	AuthenticatePublishingCredential(ctx context.Context, tokenHash []byte) (AuthenticatePublishingCredentialRow, error)
+	BeginAgentMemory(ctx context.Context, arg BeginAgentMemoryParams) ([]byte, error)
 	BootstrapPlatformAdmin(ctx context.Context, openID string) error
 	BundleUploadComplete(ctx context.Context, arg BundleUploadCompleteParams) (CapabilityBundleUpload, error)
 	// Caps unfinished sessions per user inside the insert to avoid a count race.
@@ -25,15 +34,24 @@ type Querier interface {
 	BundleUploadDeleteExpired(ctx context.Context, arg BundleUploadDeleteExpiredParams) error
 	BundleUploadGet(ctx context.Context, arg BundleUploadGetParams) (CapabilityBundleUpload, error)
 	BundleUploadsExpired(ctx context.Context, expiresAt time.Time) ([]CapabilityBundleUpload, error)
+	CheckAgentModelEnabled(ctx context.Context, id uuid.UUID) (bool, error)
+	CheckManagedFeishuJob(ctx context.Context, arg CheckManagedFeishuJobParams) (bool, error)
 	ClearCapabilityAllowlist(ctx context.Context, capabilityID uuid.UUID) error
+	CommitAgentMemory(ctx context.Context, arg CommitAgentMemoryParams) (int64, error)
 	CountCapabilityDownloads(ctx context.Context, targetID string) (int64, error)
+	CreateAgentModel(ctx context.Context, arg CreateAgentModelParams) (AgentModelProfile, error)
 	CreateCapability(ctx context.Context, arg CreateCapabilityParams) (Capability, error)
 	CreateCapabilityVersion(ctx context.Context, arg CreateCapabilityVersionParams) (CapabilityVersion, error)
+	CreateManagedAgent(ctx context.Context, arg CreateManagedAgentParams) (uuid.UUID, error)
+	CreateManagedFeishu(ctx context.Context, arg CreateManagedFeishuParams) (uuid.UUID, error)
 	CreatePublishingCredential(ctx context.Context, arg CreatePublishingCredentialParams) (PublishingCredential, error)
 	CreateUserSession(ctx context.Context, arg CreateUserSessionParams) (UserSession, error)
+	CurrentAgentBot(ctx context.Context, arg CurrentAgentBotParams) (CurrentAgentBotRow, error)
 	DeleteExpiredUserSessions(ctx context.Context, expiresAt time.Time) (int64, error)
+	DeleteManagedFeishu(ctx context.Context, arg DeleteManagedFeishuParams) (int64, error)
 	DeleteModelConnection(ctx context.Context, userID uuid.UUID) error
 	DeleteUserSessionByTokenHash(ctx context.Context, tokenHash []byte) (int64, error)
+	EnqueueManagedFeishu(ctx context.Context, arg EnqueueManagedFeishuParams) (int64, error)
 	EvalActiveJobs(ctx context.Context, arg EvalActiveJobsParams) ([]EvalActiveJobsRow, error)
 	EvalCases(ctx context.Context, suiteID uuid.UUID) ([]KnowledgeEvalCase, error)
 	EvalDeleteSuite(ctx context.Context, id uuid.UUID) error
@@ -52,17 +70,26 @@ type Querier interface {
 	EvalSummaries(ctx context.Context, arg EvalSummariesParams) ([]EvalSummariesRow, error)
 	EvalUpdateProgress(ctx context.Context, arg EvalUpdateProgressParams) (int64, error)
 	EvalUpdateSuite(ctx context.Context, arg EvalUpdateSuiteParams) error
+	ExpireAgentModelLeases(ctx context.Context, profileID uuid.UUID) error
+	ExpireManagedFeishuJobs(ctx context.Context) error
+	FinishMCPRuntime(ctx context.Context, arg FinishMCPRuntimeParams) (int64, error)
+	FinishManagedFeishuJob(ctx context.Context, arg FinishManagedFeishuJobParams) error
+	GetAgentModel(ctx context.Context, id uuid.UUID) (GetAgentModelRow, error)
 	GetAuthUser(ctx context.Context, id uuid.UUID) (User, error)
 	GetCapability(ctx context.Context, slug string) (Capability, error)
 	GetFeishuMembership(ctx context.Context, accountID uuid.UUID) (FeishuMembership, error)
+	GetMCPRuntime(ctx context.Context, versionID uuid.UUID) (McpRuntime, error)
+	GetManagedFeishu(ctx context.Context, arg GetManagedFeishuParams) (AgentFeishuBot, error)
 	GetModelConnection(ctx context.Context, userID uuid.UUID) (UserLlmKey, error)
 	GetOAuthAccount(ctx context.Context, id uuid.UUID) (OauthAccount, error)
 	GetOAuthAccountForUser(ctx context.Context, userID uuid.UUID) (OauthAccount, error)
 	GetOwnedCapability(ctx context.Context, arg GetOwnedCapabilityParams) (Capability, error)
+	GetRuntimeWork(ctx context.Context, arg GetRuntimeWorkParams) (GetRuntimeWorkRow, error)
 	GetUserSessionByTokenHash(ctx context.Context, tokenHash []byte) (UserSession, error)
 	GovernanceIdentity(ctx context.Context, userID uuid.UUID) (GovernanceIdentityRow, error)
 	InsertGovernanceAudit(ctx context.Context, arg InsertGovernanceAuditParams) error
 	IsPlatformAdmin(ctx context.Context, openID string) (bool, error)
+	IssueAgentBotCredential(ctx context.Context, arg IssueAgentBotCredentialParams) (AgentBotCredential, error)
 	KnowledgeActivate(ctx context.Context, arg KnowledgeActivateParams) (int64, error)
 	KnowledgeActiveDocuments(ctx context.Context, arg KnowledgeActiveDocumentsParams) ([]KnowledgeActiveDocumentsRow, error)
 	// A NULL owner filter lists every application (admins).
@@ -110,37 +137,72 @@ type Querier interface {
 	KnowledgeVersionFail(ctx context.Context, arg KnowledgeVersionFailParams) error
 	KnowledgeVersionImages(ctx context.Context, versionIds []uuid.UUID) ([]KnowledgeVersionImagesRow, error)
 	KnowledgeVersionReady(ctx context.Context, id uuid.UUID) error
+	LeaseManagedFeishu(ctx context.Context, leaseOwner string) ([]AgentFeishuBot, error)
+	ListAgentBotCredentials(ctx context.Context, agentID uuid.UUID) ([]AgentBotCredential, error)
+	ListAgentModels(ctx context.Context) ([]ListAgentModelsRow, error)
 	ListCapabilityAllowlist(ctx context.Context, capabilityID uuid.UUID) ([]string, error)
 	ListCapabilityDownloaders(ctx context.Context, arg ListCapabilityDownloadersParams) ([]ListCapabilityDownloadersRow, error)
 	ListCapabilityVersions(ctx context.Context, capabilityID uuid.UUID) ([]CapabilityVersion, error)
 	ListCatalogCapabilities(ctx context.Context, arg ListCatalogCapabilitiesParams) ([]ListCatalogCapabilitiesRow, error)
 	ListDownloaderAccounts(ctx context.Context, targetID string) ([]ListDownloaderAccountsRow, error)
 	ListGovernanceAudit(ctx context.Context, arg ListGovernanceAuditParams) ([]AuditLog, error)
+	ListManagedAgents(ctx context.Context, arg ListManagedAgentsParams) ([]ListManagedAgentsRow, error)
+	ListManagedFeishu(ctx context.Context, agentID uuid.UUID) ([]ListManagedFeishuRow, error)
 	ListNotifyReviewers(ctx context.Context) ([]string, error)
 	ListOwnedCapabilities(ctx context.Context, arg ListOwnedCapabilitiesParams) ([]Capability, error)
 	ListPlatformProfiles(ctx context.Context, arg ListPlatformProfilesParams) ([]ListPlatformProfilesRow, error)
 	ListPublishingCredentials(ctx context.Context, userID uuid.UUID) ([]PublishingCredential, error)
 	ListReviewCapabilities(ctx context.Context, arg ListReviewCapabilitiesParams) ([]Capability, error)
 	ListReviewers(ctx context.Context, arg ListReviewersParams) ([]ListReviewersRow, error)
+	LoadManagedFeishuJob(ctx context.Context, id int64) (LoadManagedFeishuJobRow, error)
 	LockAdminBootstrap(ctx context.Context) error
+	LockAgentModel(ctx context.Context, id uuid.UUID) (AgentModelProfile, error)
+	LockAgentToolGrant(ctx context.Context, arg LockAgentToolGrantParams) (int64, error)
+	LockAgentToolPublication(ctx context.Context, versionID uuid.UUID) (uuid.UUID, error)
 	LockCapability(ctx context.Context, slug string) (Capability, error)
+	LockFeishuScope(ctx context.Context, scope string) error
 	LockGovernanceProfiles(ctx context.Context, dollar_1 []string) ([]string, error)
 	LockGovernanceRole(ctx context.Context, userID uuid.UUID) (string, error)
+	LockManagedAgent(ctx context.Context, slug string) (ManagedAgent, error)
 	LockOwnedCapability(ctx context.Context, arg LockOwnedCapabilityParams) (Capability, error)
+	ManagedAgentBaseEligible(ctx context.Context, id uuid.UUID) (bool, error)
+	ManagedAgentBases(ctx context.Context, arg ManagedAgentBasesParams) ([]ManagedAgentBasesRow, error)
+	ManagedAgentGrants(ctx context.Context, arg ManagedAgentGrantsParams) ([]uuid.UUID, error)
+	ManagedAgentVersion(ctx context.Context, arg ManagedAgentVersionParams) (json.RawMessage, error)
 	MarkOAuthAccountReauthRequired(ctx context.Context, id uuid.UUID) error
 	MarkVersionPublished(ctx context.Context, id uuid.UUID) error
+	PendingMCPRuntimes(ctx context.Context) ([]McpRuntime, error)
+	PublishManagedAgent(ctx context.Context, arg PublishManagedAgentParams) error
+	PurgeExpiredAgentMemory(ctx context.Context) error
+	PurgeManagedFeishuJobs(ctx context.Context) error
+	ReadAgentToolKey(ctx context.Context, arg ReadAgentToolKeyParams) ([]byte, error)
 	RegistryBundleReferenced(ctx context.Context, bundleKey *string) (bool, error)
 	RegistryOwner(ctx context.Context, userID uuid.UUID) (string, error)
+	ReleaseAgentMemory(ctx context.Context, arg ReleaseAgentMemoryParams) error
+	ReleaseAgentModelLease(ctx context.Context, id uuid.UUID) error
+	ReleaseManagedFeishu(ctx context.Context, leaseOwner string) error
+	ResetAgentMemory(ctx context.Context, arg ResetAgentMemoryParams) error
+	RetireMCPRuntime(ctx context.Context, versionID uuid.UUID) (int64, error)
+	RevokeAgentBotCredential(ctx context.Context, arg RevokeAgentBotCredentialParams) (AgentBotCredential, error)
+	RevokeAgentToolPublication(ctx context.Context, versionID uuid.UUID) ([]RevokeAgentToolPublicationRow, error)
 	RevokePublishingCredential(ctx context.Context, arg RevokePublishingCredentialParams) (PublishingCredential, error)
+	RotateAgentBotCredential(ctx context.Context, arg RotateAgentBotCredentialParams) (AgentBotCredential, error)
+	RuntimeVersion(ctx context.Context, id uuid.UUID) (CapabilityVersion, error)
 	SaveFeishuMembership(ctx context.Context, arg SaveFeishuMembershipParams) error
+	SaveMCPRuntime(ctx context.Context, arg SaveMCPRuntimeParams) (McpRuntime, error)
 	SaveModelConnection(ctx context.Context, arg SaveModelConnectionParams) (UserLlmKey, error)
+	SetAgentToolGrant(ctx context.Context, arg SetAgentToolGrantParams) (int64, error)
 	SetCapabilityDraft(ctx context.Context, arg SetCapabilityDraftParams) (Capability, error)
 	SetCapabilityGovernance(ctx context.Context, arg SetCapabilityGovernanceParams) (Capability, error)
 	SetCapabilityVisibility(ctx context.Context, arg SetCapabilityVisibilityParams) (Capability, error)
 	SetReviewer(ctx context.Context, arg SetReviewerParams) (PlatformProfile, error)
 	SetTrustedDepartment(ctx context.Context, arg SetTrustedDepartmentParams) (PlatformProfile, error)
+	StatusManagedFeishu(ctx context.Context, arg StatusManagedFeishuParams) error
+	UpdateAgentModel(ctx context.Context, arg UpdateAgentModelParams) (AgentModelProfile, error)
 	UpdateCapability(ctx context.Context, arg UpdateCapabilityParams) (Capability, error)
 	UpdateCapabilityVersion(ctx context.Context, arg UpdateCapabilityVersionParams) (CapabilityVersion, error)
+	UpdateManagedAgent(ctx context.Context, arg UpdateManagedAgentParams) error
+	UpdateManagedFeishu(ctx context.Context, arg UpdateManagedFeishuParams) (int64, error)
 	UpdateOAuthAccountTokens(ctx context.Context, arg UpdateOAuthAccountTokensParams) error
 	UpsertOAuthIdentity(ctx context.Context, arg UpsertOAuthIdentityParams) (UpsertOAuthIdentityRow, error)
 }

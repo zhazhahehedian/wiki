@@ -27,6 +27,90 @@ type AgentAccessAudit struct {
 	CreatedAt     time.Time   `json:"created_at"`
 }
 
+type AgentBotCredential struct {
+	ID         uuid.UUID          `json:"id"`
+	AgentID    uuid.UUID          `json:"agent_id"`
+	Channel    string             `json:"channel"`
+	BotID      string             `json:"bot_id"`
+	Name       string             `json:"name"`
+	TokenHash  []byte             `json:"token_hash"`
+	Prefix     string             `json:"prefix"`
+	CreatedAt  time.Time          `json:"created_at"`
+	ExpiresAt  time.Time          `json:"expires_at"`
+	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
+	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+}
+
+type AgentEligibleBasis struct {
+	ID          uuid.UUID   `json:"id"`
+	Name        string      `json:"name"`
+	OwnerUserID pgtype.UUID `json:"owner_user_id"`
+}
+
+type AgentFeishuBot struct {
+	ID               uuid.UUID `json:"id"`
+	AgentID          uuid.UUID `json:"agent_id"`
+	AppID            string    `json:"app_id"`
+	SecretCiphertext []byte    `json:"secret_ciphertext"`
+	BotOpenID        string    `json:"bot_open_id"`
+	Enabled          bool      `json:"enabled"`
+	AllowGroups      bool      `json:"allow_groups"`
+	Revision         int64     `json:"revision"`
+	Status           string    `json:"status"`
+	UpdatedAt        time.Time `json:"updated_at"`
+	LeaseOwner       string    `json:"lease_owner"`
+	LeaseUntil       time.Time `json:"lease_until"`
+}
+
+type AgentFeishuInbox struct {
+	ID          int64     `json:"id"`
+	MessageHash string    `json:"message_hash"`
+	ScopeHash   string    `json:"scope_hash"`
+	BotID       uuid.UUID `json:"bot_id"`
+	BotRevision int64     `json:"bot_revision"`
+	Version     int32     `json:"version"`
+	Ciphertext  []byte    `json:"ciphertext"`
+	CreatedAt   time.Time `json:"created_at"`
+	Outcome     string    `json:"outcome"`
+}
+
+type AgentMemory struct {
+	ScopeHash  string    `json:"scope_hash"`
+	Ciphertext []byte    `json:"ciphertext"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	LeaseID    uuid.UUID `json:"lease_id"`
+	LeaseUntil time.Time `json:"lease_until"`
+}
+
+type AgentModelLease struct {
+	ID        uuid.UUID `json:"id"`
+	ProfileID uuid.UUID `json:"profile_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type AgentModelProfile struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	Protocol       string    `json:"protocol"`
+	BaseUrl        string    `json:"base_url"`
+	Model          string    `json:"model"`
+	KeyCiphertext  []byte    `json:"key_ciphertext"`
+	MaxConcurrency int32     `json:"max_concurrency"`
+	Enabled        bool      `json:"enabled"`
+	Version        int64     `json:"version"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type AgentToolGrant struct {
+	VersionID        uuid.UUID `json:"version_id"`
+	ToolName         string    `json:"tool_name"`
+	Enabled          bool      `json:"enabled"`
+	BearerCiphertext []byte    `json:"bearer_ciphertext"`
+	Revision         int64     `json:"revision"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
 type AuditLog struct {
 	ID          uuid.UUID       `json:"id"`
 	ActorOpenID string          `json:"actor_open_id"`
@@ -350,6 +434,59 @@ type KnowledgeVersionImage struct {
 	Heading    string    `json:"heading"`
 	Paragraph  int32     `json:"paragraph"`
 	CreatedAt  time.Time `json:"created_at"`
+}
+
+type ManagedAgent struct {
+	ID               uuid.UUID       `json:"id"`
+	Slug             string          `json:"slug"`
+	OwnerUserID      uuid.UUID       `json:"owner_user_id"`
+	Draft            json.RawMessage `json:"draft"`
+	Revision         int64           `json:"revision"`
+	Status           string          `json:"status"`
+	Reason           string          `json:"reason"`
+	PublishedVersion int32           `json:"published_version"`
+	IsLive           bool            `json:"is_live"`
+	Running          bool            `json:"running"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type ManagedAgentInvocation struct {
+	ID            int64       `json:"id"`
+	AgentID       uuid.UUID   `json:"agent_id"`
+	Version       int32       `json:"version"`
+	DraftRevision int64       `json:"draft_revision"`
+	UserID        pgtype.UUID `json:"user_id"`
+	CredentialID  pgtype.UUID `json:"credential_id"`
+	Channel       string      `json:"channel"`
+	BotID         string      `json:"bot_id"`
+	RequestID     string      `json:"request_id"`
+	Status        int32       `json:"status"`
+	DurationMs    int64       `json:"duration_ms"`
+	CreatedAt     time.Time   `json:"created_at"`
+	Tools         []string    `json:"tools"`
+}
+
+type ManagedAgentVersion struct {
+	AgentID          uuid.UUID       `json:"agent_id"`
+	Version          int32           `json:"version"`
+	Config           json.RawMessage `json:"config"`
+	ModelID          uuid.UUID       `json:"model_id"`
+	KnowledgeBaseIds []uuid.UUID     `json:"knowledge_base_ids"`
+	ApprovedBy       uuid.UUID       `json:"approved_by"`
+	CreatedAt        time.Time       `json:"created_at"`
+}
+
+type McpRuntime struct {
+	VersionID       uuid.UUID `json:"version_id"`
+	InstanceID      uuid.UUID `json:"instance_id"`
+	Runtime         string    `json:"runtime"`
+	Entrypoint      string    `json:"entrypoint"`
+	Status          string    `json:"status"`
+	Action          string    `json:"action"`
+	Revision        int64     `json:"revision"`
+	Message         string    `json:"message"`
+	CleanupFailures int32     `json:"cleanup_failures"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type Message struct {

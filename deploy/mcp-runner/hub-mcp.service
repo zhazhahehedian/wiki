@@ -1,0 +1,19 @@
+[Unit]
+Description=Capability Hub MCP Docker runner
+After=docker.service capability-hub-docker.service
+
+[Service]
+User=hub-mcp
+Group=hub-mcp
+SupplementaryGroups=docker
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/opt/hub-mcp/node.env
+ExecStart=/opt/hub-mcp/mcp-runner serve
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import { RegistryOverview } from "./registry-overview";
-import { listCatalog, listCapabilities } from "@/lib/api/registry";
+import { getGovernanceIdentity, listCatalog, listCapabilities } from "@/lib/api/registry";
 import { APIError } from "@/lib/api/client";
 vi.mock("@/lib/api/registry", () => ({
   listCatalog: vi.fn(),
   listCapabilities: vi.fn(),
+  getGovernanceIdentity: vi.fn(),
 }));
 const item = {
   id: "one",
@@ -34,12 +35,23 @@ function mount() {
   );
 }
 beforeEach(() => {
+  vi.mocked(getGovernanceIdentity).mockResolvedValue({ open_id: "user", is_admin: false, department: "", revision: 1 });
   vi.mocked(listCatalog).mockReset();
   vi.mocked(listCapabilities).mockReset();
   vi.mocked(listCatalog).mockResolvedValue({
     items: [item],
     has_more: false,
   });
+});
+it("offers an admin a shortcut for deployed MCPs and a link to each runtime", async () => {
+  vi.mocked(getGovernanceIdentity).mockResolvedValue({ open_id: "admin", is_admin: true, department: "", revision: 1 });
+  mount();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "管理 MCP 托管" }));
+  expect(await screen.findByText(/检查当前版本/)).toBeInTheDocument();
+  expect(listCatalog).toHaveBeenLastCalledWith({ type: "mcp", offset: 0 }, expect.any(AbortSignal));
+  await user.click(screen.getByRole("button", { name: "表格视图" }));
+  expect(screen.getByRole("link", { name: "运行托管" })).toHaveAttribute("href", "/hub/registry/search/market#runtime");
 });
 it("shows saved capabilities in cards and table with navigation", async () => {
   const user = userEvent.setup();

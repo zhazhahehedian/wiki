@@ -1,0 +1,11 @@
+ARG BASE_IMAGE=capability-hub-backend:20261101-c0c150b
+FROM $BASE_IMAGE
+USER root
+WORKDIR /
+RUN test -f /etc/alpine-release && id app && rm -rf /app && mkdir /app
+WORKDIR /app
+ADD app.tar.gz /app/
+USER app
+RUN test -x /app/server && test -x /app/migrate
+EXPOSE 8080
+ENTRYPOINT ["/app/server"]

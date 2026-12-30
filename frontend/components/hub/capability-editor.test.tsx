@@ -124,6 +124,13 @@ it("rejects invalid tool schemas before submission", async () => {
   );
   expect(saveCapability).not.toHaveBeenCalled();
 });
+it("shows packaging guidance before publishing without forcing a hosted runtime", async () => {
+  mount(detail);
+  await userEvent.click(screen.getByText(/查看 ZIP 打包要求/));
+  expect(screen.getByText(/工具清单至少声明一个工具/)).toBeVisible();
+  expect(screen.getByText(/127\.0\.0\.1:8080\/mcp/)).toBeVisible();
+  expect(screen.getByLabelText(/Endpoint/)).toHaveValue("https://example.test/mcp");
+});
 it("requires a complete Skill bundle for new versions", async () => {
   const skill: CapabilityDetail = {
     ...detail,

@@ -15,6 +15,10 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
+	"github.com/zenith-wang/it-wiki/backend/internal/agent"
+	"github.com/zenith-wang/it-wiki/backend/internal/agentbot"
+	"github.com/zenith-wang/it-wiki/backend/internal/agentmodel"
+	"github.com/zenith-wang/it-wiki/backend/internal/agenttool"
 	authstore "github.com/zenith-wang/it-wiki/backend/internal/auth"
 	"github.com/zenith-wang/it-wiki/backend/internal/config"
 	"github.com/zenith-wang/it-wiki/backend/internal/directory"
@@ -160,6 +164,37 @@ func run() error {
 			_ = knowledgeWorker.Stop(ctx)
 		}()
 	}
+	agentToolsRepo := repo.NewAgentTools(pool)
+	agentsRepo := repo.NewManagedAgents(pool, knowledgeHandler != nil)
+	if directoryService != nil {
+		agentToolsRepo.WithMembership(directoryService)
+		agentsRepo.WithMembership(directoryService)
+	}
+	tools, err := agenttool.New(agentToolsRepo, protector, os.Getenv("AGENT_MCP_TRUSTED_ORIGINS"))
+	if err != nil {
+		return fmt.Errorf("agent MCP origins: %w", err)
+	}
+	host, stopHost, err := startMCPHost(pool, mc)
+	if err != nil {
+		return fmt.Errorf("MCP hosting: %w", err)
+	}
+	defer stopHost()
+	tools.WithNode(host.Node)
+	agentRuntime := agent.Runtime{
+		Models: agentmodel.New(repo.NewAgentModels(pool), protector, modelClient),
+		Bots:   agentbot.New(repo.NewAgentBots(pool)),
+		Memory: repo.NewAgentMemory(pool, protector),
+		Tools:  tools,
+	}
+	if traffic.store != nil {
+		agentRuntime.Limiter = traffic.store
+	}
+	agents := httpx.NewManagedAgentHandler(agentsRepo, agentRuntime, registryService, knowledgeHandler)
+	stopChannels, err := startAgentChannels(pool, protector, agents)
+	if err != nil {
+		return fmt.Errorf("managed Feishu worker: %w", err)
+	}
+	defer stopChannels()
 	router := httpx.NewCapabilityHubRouter(httpx.Handlers{
 		Knowledge:    knowledgeHandler,
 		Auth:         authHandler,
@@ -168,6 +203,8 @@ func run() error {
 		Directory:    directoryHandler,
 		Publishing:   httpx.NewPublishingHandler(publishing.New(repo.NewPublishingRepository(pool))),
 		AgentAudit:   repo.NewAgentAccessRepository(pool),
+		Agents:       agents,
+		MCPHost:      host,
 		SkillBuilder: httpx.NewSkillBuilderHandler(skillbuilder.New(modelService, registryService)),
 	})
 

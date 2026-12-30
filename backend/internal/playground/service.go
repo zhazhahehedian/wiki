@@ -77,14 +77,24 @@ type Store interface {
 	Delete(context.Context, string) error
 }
 type Service struct {
-	store         Store
+	store Store
+	*Client
+}
+
+// Client handles model transport and bound keys without access to any store.
+// Platform profiles and personal playground settings use separate stores.
+type Client struct {
 	protector     ports.TokenProtector
 	client        *http.Client
 	streamTimeout time.Duration
 }
 
+func NewClient(protector ports.TokenProtector, client *http.Client) *Client {
+	return &Client{protector, client, StreamTimeout}
+}
+
 func New(store Store, protector ports.TokenProtector, client *http.Client) *Service {
-	return &Service{store, protector, client, StreamTimeout}
+	return &Service{store, NewClient(protector, client)}
 }
 func (s *Service) Get(ctx context.Context, user string) (Connection, error) {
 	c, e := s.store.Get(ctx, user)
@@ -100,7 +110,7 @@ type secretEnvelope struct {
 	Key      string
 }
 
-func (s *Service) key(c Connection) (string, error) {
+func (s *Client) key(c Connection) (string, error) {
 	plain, err := s.protector.Decrypt(c.Ciphertext)
 	if err != nil {
 		return "", ErrUpstream
@@ -153,17 +163,23 @@ func (s *Service) Save(ctx context.Context, user string, r SaveRequest) (Connect
 			return Connection{}, e
 		}
 	}
-	if len(key) > 8192 || strings.IndexFunc(key, unicode.IsSpace) >= 0 || strings.IndexFunc(key, unicode.IsControl) >= 0 {
-		return Connection{}, ErrInvalid
-	}
-	plain, _ := json.Marshal(secretEnvelope{Protocol: r.Protocol, User: user, BaseURL: base, Key: key})
-	cipher, err := s.protector.Encrypt(string(plain))
+	cipher, err := s.EncryptKey(user, r.Protocol, base, key)
 	if err != nil {
 		return Connection{}, err
 	}
 	c, err := s.store.Save(ctx, Connection{Protocol: r.Protocol, UserID: user, BaseURL: base, Ciphertext: cipher, Models: models, DefaultModel: r.DefaultModel}, r.Version)
 	c.HasKey = err == nil
 	return c, err
+}
+
+// EncryptKey binds a key to a principal and its normalized destination.
+func (s *Client) EncryptKey(principal, protocol, base, key string) ([]byte, error) {
+	key = strings.TrimSpace(key)
+	if key == "" || len(key) > 8192 || strings.IndexFunc(key, unicode.IsSpace) >= 0 || strings.IndexFunc(key, unicode.IsControl) >= 0 {
+		return nil, ErrInvalid
+	}
+	plain, _ := json.Marshal(secretEnvelope{Protocol: protocol, User: principal, BaseURL: base, Key: key})
+	return s.protector.Encrypt(string(plain))
 }
 
 type Message struct {
@@ -187,6 +203,11 @@ func (s *Service) Stream(ctx context.Context, user string, r ChatRequest, emit f
 	if err != nil {
 		return err
 	}
+	return s.StreamConnection(ctx, c, r, emit)
+}
+
+// StreamConnection uses a connection already authorized by the caller.
+func (s *Client) StreamConnection(ctx context.Context, c Connection, r ChatRequest, emit func(string) error) error {
 	allowed := false
 	for _, m := range c.Models {
 		if m == r.Model {

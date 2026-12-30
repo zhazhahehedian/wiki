@@ -26,6 +26,9 @@ type Principal struct {
 	UserID        string
 	ApplicationID string
 	CredentialID  string
+	// Only the hosted runtime can supply this version-bound principal.
+	AgentID      string
+	AgentVersion int
 }
 type KB struct {
 	DocumentCount int64    `json:"-"`
