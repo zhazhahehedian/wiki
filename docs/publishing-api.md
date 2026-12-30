@@ -1,6 +1,6 @@
 # MCP / Skill 发布 API
 
-站内入口：`/hub/api-docs`（接口文档、完整调用示例、本人凭证创建/列出/撤销）。飞书后台配置见 [目录授权步骤](feishu-directory-setup.md)。本接口不替代知识检索应用凭证，也不实现机器 discovery 或 MCP 运行凭证保险箱。
+站内入口 `/hub/api-docs` 提供接口文档、完整调用示例及个人凭证管理。飞书后台配置见[目录授权步骤](feishu-directory-setup.md)。发布凭证的权限仅适用于所选 scope，不能用于部署或启停 MCP、授予 Agent 工具权限，也不能替代知识检索应用凭证。
 
 ## 凭证
 
@@ -66,9 +66,15 @@ curl --fail-with-body "$BASE/api/v1/open/capabilities" \
   -F 'files=@mcp-server.zip;filename=mcp-server.zip'
 ```
 
-单个 ZIP，单次请求不超过 100 MiB，最多 20000 条目、解压后 2 GiB（更大的包最多 500 MiB，请在网页端分片上传）；不接受加密、符号链接、特殊文件、重复或不安全路径。ZIP 原样存储，不解压执行；建议附 README、依赖、启动方式及配置示例。`stdio` 的 Endpoint 必须为空、鉴权为 `none`；`streamable-http` 支持可选 Endpoint（已部署地址）。程序包和 Endpoint 至少提供一个，远程 MCP 也可同时上传程序包。
+单个 ZIP，单次请求不超过 100 MiB，最多 20000 条目、解压后 2 GiB。更大的包最多 500 MiB，请在网页端分片上传。不接受加密、符号链接、特殊文件、重复或不安全路径。平台原样保存 ZIP，上传和审核发布都不会执行程序。建议附 README、依赖、启动方式及配置示例。`stdio` 的 Endpoint 必须为空、鉴权为 `none`。`streamable-http` 支持可选 Endpoint（已部署地址）。程序包和 Endpoint 至少提供一个，远程 MCP 也可同时上传程序包。
 
-同一未发布版本不带 `files` 时保留原包；新上传替换该版本完整包。新版本不继承旧包，需要重新上传或提供远程 Endpoint。审核发布后，授权用户在市场详情点击「下载 MCP 程序包」，或请求上述 bundle 接口；响应是 ZIP 附件，文件名为 `{slug}-{version}.zip`；0022 之后上传的包附带 `Content-Length` 与 `X-Bundle-SHA256`，详情中的版本也返回 `bundle_size`、`bundle_sha256`，以及上传扫描的 `bundle_findings`（疑似凭证文件或内容，仅提示，不阻止上传）；旧包不补算。每次成功下载写入审计（action `download`）。不返回 MinIO 公开地址。上传与下载请求超时为 3 分钟，其余接口 1 分钟。下载仍校验版本、可见范围和上线状态，平台不托管运行环境。
+同一未发布版本不带 `files` 时保留原包，新上传替换该版本完整包。新版本不继承旧包，需要重新上传或提供远程 Endpoint。审核发布后，授权用户在市场详情点击「下载 MCP 程序包」，或请求上述 bundle 接口。响应是 ZIP 附件，文件名为 `{slug}-{version}.zip`。0022 之后上传的包附带 `Content-Length` 与 `X-Bundle-SHA256`，详情中的版本也返回 `bundle_size`、`bundle_sha256`，以及上传扫描的 `bundle_findings`（疑似凭证文件或内容，仅提示，不阻止上传）。旧包不补算。下载校验版本、可见范围和上线状态，每次成功下载写入审计（action `download`）。不返回 MinIO 公开地址。整包上传限时 3 分钟，下载 15 分钟，其余接口 1 分钟。
+
+### 准备可托管的程序包
+
+上例的 `tools: []` 适合下载后自行运行。若要交给平台托管，发布前须登记至少一个工具及其对象类型的 `inputSchema`。请使用带摘要和大小的 ZIP，留空 `mcp_endpoint`，将 `mcp_auth_scheme` 设为 `none`。已有 Endpoint 的版本按远程服务接入。容器不能联网安装依赖，请提前打包 Linux 可执行文件、Python 或 Node.js 程序及其依赖，并说明相对 ZIP 根目录的入口路径。`stdio` 通过标准输入输出通信，`streamable-http` 需在容器内监听 `http://127.0.0.1:8080/mcp`。可参考[离线示例和工具定义](../deploy/mcp-runner/examples/README.md)。
+
+托管默认关闭。运维配置[运行节点](../deploy/mcp-runner/README.md)后，仅平台管理员可通过登录会话在市场详情部署当前已审核上线的版本。建议从程序的 `tools/list` 结果复制名称和完整 `inputSchema`。部署时逐项核对，忽略 JSON 对象键顺序和格式空白，数组顺序必须一致。检查通过后，还需在 [Agent 中心逐项授权只读工具](managed-agents.md#从-mcp-市场选工具)。发布 API 不会返回托管实例的直连地址或运行节点凭证。
 
 ## 上传 Skill
 

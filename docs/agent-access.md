@@ -1,5 +1,7 @@
 # 通过 MCP 接入能力中心
 
+如果需要在平台新建助手并让飞书机器人调用，请使用[Agent 中心](managed-agents.md)。下文用于外部 Agent 读取平台能力。
+
 在工作台打开 [API 凭证页](../frontend/app/hub/api-docs/page.tsx)（`/hub/api-docs`），复制「MCP 接入」中的地址与客户端配置。下面以 `https://hub.example.com/mcp` 为例，请换成站点实际地址。客户端直接读取上线资料，平台只提供只读工具，不执行 Skill 脚本，也不代理第三方 MCP 请求。
 
 ## 选择凭证
